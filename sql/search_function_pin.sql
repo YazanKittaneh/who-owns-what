@@ -42,7 +42,8 @@ RETURNS TABLE (
     latest_mortgage_date date,
     latest_mortgage_amount numeric,
     latest_quitclaim_date date,
-    latest_quitclaim_amount numeric
+    latest_quitclaim_amount numeric,
+    building_key text
 ) AS $$
     SELECT
         p.pin,
@@ -85,7 +86,8 @@ RETURNS TABLE (
         rec.latest_mortgage_date,
         rec.latest_mortgage_amount,
         rec.latest_quitclaim_date,
-        rec.latest_quitclaim_amount
+        rec.latest_quitclaim_amount,
+        p.building_key
     FROM wow_parcels AS p
     LEFT JOIN wow_indicators AS i USING(pin)
     LEFT JOIN wow_tax_sale_summary AS tax USING(pin)

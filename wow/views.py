@@ -16,7 +16,7 @@ from django_ratelimit.decorators import ratelimit
 from .dbutil import call_db_func, exec_db_query
 from .datautil import float_or_none, int_or_none, str_or_none
 from . import csvutil, apiutil
-from .apiutil import api, client_ip, get_validated_form_data
+from .apiutil import DataUnavailable, api, client_ip, get_validated_form_data
 from .forms import (
     PinForm,
     AddressSearchForm,
@@ -196,7 +196,13 @@ def fetch_propstream_records_for_pins(
         return {}
 
 
-def attach_propstream_records(rows: list[Dict[str, Any]]) -> list[Dict[str, Any]]:
+def attach_propstream_records(
+    request, rows: list[Dict[str, Any]]
+) -> list[Dict[str, Any]]:
+    """Add imported skip-trace records for admin callers; leave them empty otherwise."""
+    if not apiutil.can_view_contacts(request):
+        return [{**row, "propstream_records": []} for row in rows]
+
     records_by_pin = fetch_propstream_records_for_pins(
         [row["pin"] for row in rows if row.get("pin")]
     )
@@ -317,8 +323,10 @@ def build_contact_payload(
 
 
 def enrich_nearby_rows_with_contacts(
-    rows: list[Dict[str, Any]]
+    rows: list[Dict[str, Any]], show_contacts: bool
 ) -> list[Dict[str, Any]]:
+    """Add each owner's contacts. Without `show_contacts` that is only the mailing
+    address from the public assessor record, which the row already carries."""
     if not rows:
         return rows
 
@@ -341,7 +349,7 @@ def enrich_nearby_rows_with_contacts(
     contacts_by_mailing: Dict[str, list[Dict[str, Any]]] = {}
 
     with connections["wow"].cursor() as cursor:
-        if owner_name_keys:
+        if show_contacts and owner_name_keys:
             cursor.execute(
                 """
                 SELECT DISTINCT
@@ -376,7 +384,7 @@ def enrich_nearby_rows_with_contacts(
                     )
                 )
 
-        if mailing_keys:
+        if show_contacts and mailing_keys:
             cursor.execute(
                 """
                 SELECT DISTINCT
@@ -449,7 +457,9 @@ def enrich_nearby_rows_with_contacts(
     return enriched_rows
 
 
-def get_nearby_rows(pin: str, radius_m: int, limit: int) -> list[Dict[str, Any]]:
+def get_nearby_rows(
+    pin: str, radius_m: int, limit: int, show_contacts: bool
+) -> list[Dict[str, Any]]:
     rows = list(
         map(
             clean_nearby_addr_dict,
@@ -461,7 +471,7 @@ def get_nearby_rows(pin: str, radius_m: int, limit: int) -> list[Dict[str, Any]]
             ),
         )
     )
-    return enrich_nearby_rows_with_contacts(rows)
+    return enrich_nearby_rows_with_contacts(rows, show_contacts)
 
 
 def is_missing_db_object_error(error: Exception) -> bool:
@@ -522,12 +532,16 @@ def address_query(request):
             "Using fallback address query because WOW DB functions are missing."
         )
         addrs = get_address_result_from_fallback(pin)
-    cleaned_addrs = list(map(clean_addr_dict, attach_propstream_records(list(addrs))))
-    return JsonResponse(
-        {
-            "geosearch": {"pin": pin},
-            "addrs": cleaned_addrs,
-        }
+    cleaned_addrs = list(
+        map(clean_addr_dict, attach_propstream_records(request, list(addrs)))
+    )
+    return apiutil.prevent_caching(
+        JsonResponse(
+            {
+                "geosearch": {"pin": pin},
+                "addrs": cleaned_addrs,
+            }
+        )
     )
 
 
@@ -541,10 +555,7 @@ def address_overview_map(request):
         if not is_missing_db_object_error(error):
             raise
         rollback_wow_connection()
-        logger.warning(
-            "Using empty overview map because WOW parcel tables are missing."
-        )
-        result = []
+        raise DataUnavailable() from error
 
     rows = list(result)
     total_count = int_or_none(rows[0].get("total_count")) if rows else 0
@@ -563,21 +574,25 @@ def address_overview_map(request):
 def address_nearby(request):
     args = get_validated_form_data(NearbyPropertiesForm, request.GET)
     try:
-        rows = get_nearby_rows(args["pin"], args["radius_m"], args["limit"])
+        rows = get_nearby_rows(
+            args["pin"],
+            args["radius_m"],
+            args["limit"],
+            apiutil.can_view_contacts(request),
+        )
     except ProgrammingError as error:
         if not is_missing_db_object_error(error):
             raise
         rollback_wow_connection()
-        logger.warning(
-            "Using empty nearby properties list because WOW parcel tables are missing."
-        )
-        rows = []
+        raise DataUnavailable() from error
 
-    return JsonResponse(
-        {
-            "seed": {"pin": args["pin"], "radius_m": args["radius_m"]},
-            "result": rows,
-        }
+    return apiutil.prevent_caching(
+        JsonResponse(
+            {
+                "seed": {"pin": args["pin"], "radius_m": args["radius_m"]},
+                "result": rows,
+            }
+        )
     )
 
 
@@ -591,10 +606,7 @@ def owner_current(request):
         if not is_missing_db_object_error(error):
             raise
         rollback_wow_connection()
-        logger.warning(
-            "Using empty owner profile because WOW parcel tables are missing."
-        )
-        result = []
+        raise DataUnavailable() from error
 
     addrs = list(map(clean_addr_dict, list(result)))
     owner_name = addrs[0].get("owner_name") if addrs else args.get("owner_name")
@@ -647,11 +659,7 @@ def owner_search_by_area(request):
         if not is_missing_db_object_error(error):
             raise
         rollback_wow_connection()
-        logger.warning(
-            "Using empty owner area search because WOW parcel tables are missing."
-        )
-        seed_rows = []
-        result_rows = []
+        raise DataUnavailable() from error
 
     seed = clean_owner_search_seed_dict(seed_rows[0]) if seed_rows else None
     cleaned_rows = list(map(clean_owner_search_result_dict, result_rows))
@@ -727,8 +735,10 @@ def address_buildinginfo(request):
             "Using fallback building info query because WOW tables are missing."
         )
         result = get_address_result_from_fallback(pin)
-    cleaned_result = list(map(clean_addr_dict, attach_propstream_records(list(result))))
-    return JsonResponse({"result": cleaned_result})
+    cleaned_result = list(
+        map(clean_addr_dict, attach_propstream_records(request, list(result)))
+    )
+    return apiutil.prevent_caching(JsonResponse({"result": cleaned_result}))
 
 
 @csrf_exempt
@@ -814,11 +824,7 @@ def address_indicatorhistory(request):
         if not is_missing_db_object_error(error):
             raise
         rollback_wow_connection()
-        logger.warning(
-            "Using empty indicator history because timeline source tables are missing."
-        )
-        result = []
-        schema = "standard"
+        raise DataUnavailable() from error
     return JsonResponse({"schema": schema, "result": list(result)})
 
 
@@ -869,17 +875,91 @@ def server_error(request):
 
 
 def health_check(request):
-    """Health check endpoint for container orchestration."""
+    """Liveness check for container orchestration and deploys.
+
+    Reports only that the app can reach its database. It must stay green on an
+    empty database, or a first deploy could never come up to be loaded; use
+    data_health_check to learn whether the site has anything to show.
+    """
     try:
-        # Check database connectivity
         with connections["wow"].cursor() as cursor:
             cursor.execute("SELECT 1")
             cursor.fetchone()
 
         return JsonResponse({"status": "healthy", "database": "connected"}, status=200)
-    except Exception as e:
+    except Exception:
         logger.exception("Health check failed")
-        return JsonResponse({"status": "unhealthy", "error": str(e)}, status=503)
+        return JsonResponse(
+            {"status": "unhealthy", "database": "unreachable"}, status=503
+        )
+
+
+# Everything the property page needs, and the feeds behind its counts. Names are
+# constants, never user input.
+REQUIRED_TABLES = [
+    "chi_parcels",
+    "chi_owners",
+    "chi_permits",
+    "chi_violations",
+    "chi_311",
+    "wow_parcels",
+    "wow_portfolios",
+    "wow_indicators",
+    "wow_indicatorhistory_monthly",
+]
+PROPERTY_PAGE_FUNCTIONS = ["get_assoc_addrs_from_pin", "get_agg_info_from_pin"]
+
+
+@api
+@ratelimit(key=client_ip, rate="60/m", block=True)
+def data_health_check(request):
+    """Whether the site has data to serve: 200 when ready, 503 with what is missing."""
+    missing = []
+    last_loaded_at = None
+    try:
+        with connections["wow"].cursor() as cursor:
+            for table in REQUIRED_TABLES:
+                cursor.execute("SELECT to_regclass(%s) IS NOT NULL", [table])
+                if cursor.fetchone()[0]:
+                    cursor.execute(f"SELECT EXISTS (SELECT 1 FROM {table})")
+                    if cursor.fetchone()[0]:
+                        continue
+                missing.append(table)
+
+            if not missing:
+                # Load one real page's data, to catch a missing function or table
+                # that these queries depend on.
+                cursor.execute("SELECT pins[1] FROM wow_portfolios LIMIT 1")
+                pin = cursor.fetchone()[0]
+                for function in PROPERTY_PAGE_FUNCTIONS:
+                    try:
+                        cursor.execute(f"SELECT count(*) FROM {function}(%s)", [pin])
+                    except Exception:
+                        logger.exception("Property query %s failed", function)
+                        rollback_wow_connection()
+                        missing.append(function)
+
+            cursor.execute("SELECT to_regclass('data_load_audit') IS NOT NULL")
+            if cursor.fetchone()[0]:
+                cursor.execute(
+                    """
+                    SELECT max(loaded_at) FROM data_load_audit
+                    WHERE status = 'success' AND dataset_name = 'chi_parcels'
+                    """
+                )
+                last_loaded_at = iso_or_none(cursor.fetchone()[0])
+    except Exception:
+        logger.exception("Data health check failed")
+        return JsonResponse({"status": "unknown"}, status=503)
+
+    return JsonResponse(
+        {
+            "status": "missing_data" if missing else "ready",
+            "missing": missing,
+            "last_loaded_at": last_loaded_at,
+        },
+        status=503 if missing else 200,
+    )
 
 
 @api

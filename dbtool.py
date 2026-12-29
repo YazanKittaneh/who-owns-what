@@ -5,9 +5,10 @@ import csv
 import time
 import yaml
 import tempfile
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Dict, List, Tuple, Literal
+from typing import IO, Iterator, Any, Dict, List, Tuple, Literal
 from urllib.parse import urlparse
 
 from csv_limits import set_max_csv_field_size_limit
@@ -555,6 +556,15 @@ DATASETS: Dict[str, DatasetSpec] = {
 }
 
 
+# Rows without these are useless: nothing else identifies the parcel.
+KEY_COLUMNS = {"chi_parcels": "pin", "chi_owners": "pin"}
+
+# A download cut short can still look like a valid file. Refuse one that would
+# lose most of a loaded table, unless the operator says that is intended.
+MIN_ROWS_TO_COMPARE = 1000
+MIN_KEPT_FRACTION = 1 / 3
+
+
 class ChiDbBuilder:
     db: DbContext
     conn: DbConnection
@@ -580,6 +590,21 @@ class ChiDbBuilder:
         self.run_id = build_run_id("core-test" if is_testing else "core")
         ensure_load_audit_table(self.conn)
 
+    @contextmanager
+    def only_refresh(self) -> Iterator[None]:
+        """Hold the refresh lock: two at once would mix up each other's tables."""
+        with self.conn:
+            with self.conn.cursor() as cursor:
+                cursor.execute("SELECT pg_try_advisory_lock(hashtext('wow-refresh'))")
+                if not cursor.fetchone()[0]:
+                    raise RuntimeError("Another data refresh is already running.")
+        try:
+            yield
+        finally:
+            with self.conn:
+                with self.conn.cursor() as cursor:
+                    cursor.execute("SELECT pg_advisory_unlock(hashtext('wow-refresh'))")
+
     def do_tables_exist(self, *names: str) -> bool:
         with self.conn:
             for name in names:
@@ -589,32 +614,83 @@ class ChiDbBuilder:
                         return False
         return True
 
-    def drop_tables(self, *names: str) -> None:
-        with self.conn:
-            for name in names:
-                with self.conn.cursor() as cursor:
-                    cursor.execute(f"DROP TABLE IF EXISTS {name}")
-
-    def create_table(self, spec: DatasetSpec) -> None:
+    def create_table(self, cursor: Any, spec: DatasetSpec, name: str) -> None:
         column_defs = [f"{name} {sql_type}" for name, sql_type in spec.columns]
         if spec.primary_key:
             column_defs.append(f"PRIMARY KEY ({spec.primary_key})")
         columns_sql = ",\n    ".join(column_defs)
-        sql = f"""
-        CREATE TABLE IF NOT EXISTS {spec.table} (
-            {columns_sql}
-        );
+        cursor.execute(f"CREATE TABLE IF NOT EXISTS {name} ({columns_sql})")
+
+    def stage_csv(
+        self, spec: DatasetSpec, csv_path: Path, staged: IO[str]
+    ) -> tuple[list[str], int]:
+        """Copy the columns we know into `staged`; return them and the row count.
+
+        Staging lets us check the file, and ignore legacy columns that are no
+        longer in the schema, before touching the existing table.
         """
+        key = KEY_COLUMNS.get(spec.name)
+        with csv_path.open("r", newline="", encoding="utf-8", errors="replace") as f:
+            # Strict, so that a file ending inside a quoted value is an error.
+            reader = csv.DictReader(f, strict=True)
+            if not reader.fieldnames:
+                raise ValueError(f"{csv_path} is missing a CSV header row.")
+
+            known_columns = {name for name, _ in spec.columns}
+            columns = [name for name in reader.fieldnames if name in known_columns]
+            if not columns or (key and key not in columns):
+                raise ValueError(
+                    f"{csv_path} lacks the columns needed for table {spec.table}."
+                )
+
+            writer = csv.DictWriter(staged, fieldnames=columns)
+            writer.writeheader()
+            row_count = 0
+            for row in reader:
+                # DictReader pads short rows with None and files extras under None.
+                if None in row or None in row.values():
+                    raise ValueError(
+                        f"{csv_path} line {reader.line_num} has the wrong number of"
+                        f" columns; keeping the existing {spec.table}."
+                    )
+                values = {name: row.get(name) or "" for name in columns}
+                if not (values[key] if key else any(values.values())):
+                    continue
+                row_count += 1
+                writer.writerow(values)
+
+        if row_count == 0:
+            raise ValueError(
+                f"{csv_path} has no usable rows; keeping the existing {spec.table}."
+            )
+        staged.seek(0)
+        return columns, row_count
+
+    def check_not_truncated(self, spec: DatasetSpec, row_count: int) -> None:
+        if os.environ.get("WOW_ALLOW_SHRINK") == "1":
+            return
+        if not self.do_tables_exist(spec.table):
+            return
         with self.conn:
             with self.conn.cursor() as cursor:
-                cursor.execute(sql)
+                cursor.execute(f"SELECT count(*) FROM {spec.table}")
+                current = cursor.fetchone()[0]
+        if current >= MIN_ROWS_TO_COMPARE and row_count < current * MIN_KEPT_FRACTION:
+            raise ValueError(
+                f"{spec.csv_filename} has {row_count} rows but {spec.table} already has"
+                f" {current}; keeping it. Set WOW_ALLOW_SHRINK=1 if this is intended."
+            )
 
     def load_csv(self, spec: DatasetSpec) -> None:
+        """Replace a table with its CSV, or leave the table as it was."""
         csv_path = self.data_dir / spec.csv_filename
         if not csv_path.exists():
             print(
                 f"Skipping {spec.name}: {csv_path.name} not found in {self.data_dir}."
             )
+            with self.conn:
+                with self.conn.cursor() as cursor:
+                    self.create_table(cursor, spec, spec.table)
             record_load_audit(
                 self.conn,
                 dataset_name=spec.name,
@@ -627,54 +703,30 @@ class ChiDbBuilder:
             )
             return
 
-        expected_column_set = {name for name, _ in spec.columns}
-        row_count = 0
-        columns_to_load: list[str] = []
         try:
-            with self.conn:
-                with self.conn.cursor() as cursor:
-                    cursor.execute(f"TRUNCATE {spec.table}")
-                    with csv_path.open(
-                        "r", newline="", encoding="utf-8", errors="replace"
-                    ) as f:
-                        header = next(csv.reader(f), None)
-                        if not header:
-                            raise ValueError(f"{csv_path} is missing a CSV header row.")
+            with self.only_refresh(), tempfile.NamedTemporaryFile(
+                mode="w+", newline="", encoding="utf-8"
+            ) as staged:
+                columns, row_count = self.stage_csv(spec, csv_path, staged)
+                self.check_not_truncated(spec, row_count)
 
-                        columns_to_load = [
-                            name for name in header if name in expected_column_set
-                        ]
-                        if not columns_to_load:
-                            raise ValueError(
-                                f"{csv_path} has no columns matching table {spec.table}."
-                            )
-
-                        columns = ",".join(columns_to_load)
-                        f.seek(0)
-
-                        # Always stage through a filtered CSV so we can count rows
-                        # and ignore legacy columns that are no longer in the schema.
-                        reader = csv.DictReader(f)
-                        with tempfile.NamedTemporaryFile(
-                            mode="w+", newline="", encoding="utf-8"
-                        ) as filtered:
-                            writer = csv.DictWriter(
-                                filtered, fieldnames=columns_to_load
-                            )
-                            writer.writeheader()
-                            for row in reader:
-                                row_count += 1
-                                writer.writerow(
-                                    {
-                                        name: row.get(name, "")
-                                        for name in columns_to_load
-                                    }
-                                )
-                            filtered.seek(0)
-                            cursor.copy_expert(
-                                f"COPY {spec.table} ({columns}) FROM STDIN WITH CSV HEADER",
-                                filtered,
-                            )
+                # Load beside the live table, then swap, so that readers wait
+                # only for the rename and a failure leaves the old rows.
+                incoming = f"{spec.table}_incoming"
+                with self.conn:
+                    with self.conn.cursor() as cursor:
+                        cursor.execute(f"DROP TABLE IF EXISTS {incoming}")
+                        self.create_table(cursor, spec, incoming)
+                        cursor.copy_expert(
+                            f"COPY {incoming} ({','.join(columns)})"
+                            " FROM STDIN WITH CSV HEADER",
+                            staged,
+                        )
+                with self.conn:
+                    with self.conn.cursor() as cursor:
+                        cursor.execute("SET LOCAL lock_timeout = '30s'")
+                        cursor.execute(f"DROP TABLE IF EXISTS {spec.table}")
+                        cursor.execute(f"ALTER TABLE {incoming} RENAME TO {spec.table}")
         except Exception as error:
             record_load_audit(
                 self.conn,
@@ -701,27 +753,28 @@ class ChiDbBuilder:
             status="success",
             details={
                 "is_testing": self.is_testing,
-                "columns_loaded": columns_to_load,
+                "columns_loaded": columns,
                 "loader": "core",
             },
         )
         print(f"Loaded {spec.name} from {csv_path.name}.")
 
-    def ensure_dataset(self, name: str, force_refresh: bool = False) -> None:
-        spec = DATASETS[name]
+    def ensure_dataset(self, name: str) -> None:
         print(f"Ensuring Chicago dataset '{name}' is loaded...")
+        self.load_csv(DATASETS[name])
 
-        if force_refresh:
-            self.drop_tables(spec.table)
+    def ensure_supplemental_tables(self) -> None:
+        """Create empty tax-sale and recorder tables on a fresh database.
 
-        if not self.do_tables_exist(spec.table):
-            self.create_table(spec)
-
-        if not self.is_testing or force_refresh:
-            self.load_csv(spec)
-        else:
-            # For tests, always load from fixtures if present.
-            self.load_csv(spec)
+        The summary SQL reads them, but only scripts/load_supplemental_data.py
+        fills them, and that needs this build to have run first.
+        """
+        for table, sql_file in [
+            ("chi_tax_sale_annual", "create_tax_sale_tables.sql"),
+            ("chi_recorder_documents", "create_recorder_tables.sql"),
+        ]:
+            if not self.do_tables_exist(table):
+                self.run_sql_file(SQL_DIR / sql_file)
 
     def run_sql_file(self, sqlpath: Path) -> None:
         sql = sqlpath.read_text()
@@ -729,14 +782,20 @@ class ChiDbBuilder:
             with self.conn.cursor() as cursor:
                 cursor.execute(sql)
 
-    def build(self, force_refresh: bool) -> None:
+    def build(self) -> None:
+        with self.only_refresh():
+            self._build()
+
+    def _build(self) -> None:
         if self.is_testing:
             print("Loading the database with Chicago test data.")
         else:
             print("Loading the database with Chicago data (this could take a while).")
 
         for dataset in get_dataset_dependencies(for_api=True):
-            self.ensure_dataset(dataset, force_refresh=force_refresh)
+            self.ensure_dataset(dataset)
+
+        self.ensure_supplemental_tables()
 
         for sqlpath in get_sqlfile_paths("pre"):
             print(f"Running {sqlpath.name}...")
@@ -776,7 +835,7 @@ def dbshell(db: DbContext):
 
 
 def loadtestdata(db: DbContext):
-    ChiDbBuilder(db, is_testing=True).build(force_refresh=True)
+    ChiDbBuilder(db, is_testing=True).build()
 
 
 if __name__ == "__main__":
@@ -803,7 +862,7 @@ if __name__ == "__main__":
     parser_builddb.add_argument(
         "--update",
         action="store_true",
-        help=("Delete tables for the datasets so they can be re-installed."),
+        help="Accepted for existing scripts; every build refreshes the datasets.",
     )
     parser_builddb.set_defaults(cmd="builddb")
 
@@ -837,7 +896,7 @@ if __name__ == "__main__":
     elif cmd == "dbshell":
         dbshell(db)
     elif cmd == "builddb":
-        ChiDbBuilder(db, is_testing=False).build(force_refresh=args.update)
+        ChiDbBuilder(db, is_testing=False).build()
     elif cmd == "exportgraph":
         with open(args.outfile, "w") as f:
             with db.connection() as conn:

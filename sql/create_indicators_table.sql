@@ -1,90 +1,71 @@
 DROP TABLE IF EXISTS wow_indicators;
 
+-- Each parcel shows the counts for its building, so every unit of a condo
+-- carries the same violation total. Never sum these across parcels directly:
+-- count each building once (see agg_function.sql).
+--
+-- Source rows are de-duplicated on their natural key because paged downloads
+-- can repeat a record. Rows without a key are all kept.
 CREATE TABLE wow_indicators AS
-WITH parcels AS (
-    SELECT
-        pin,
-        pin10,
-        upper(
-            regexp_replace(
-                regexp_replace(trim(coalesce(address, '')), '\\s+(APT|UNIT|#|SUITE|STE|FL|FLOOR|RM|ROOM|P-?\\S+).*$','', 'i'),
-                '\\s+',
-                ' ',
-                'g'
-            )
-        ) AS addr_norm
-    FROM wow_parcels
+WITH permits_expanded AS (
+    -- One permit can list several parcels: "1704100001 | 1704100002".
+    SELECT DISTINCT
+        coalesce(nullif(cp.id, ''), 'row:' || cp.ctid::text) AS permit_key,
+        left(regexp_replace(pin_value, '\D', '', 'g'), 10) AS pin10
+    FROM chi_permits AS cp
+    CROSS JOIN LATERAL regexp_split_to_table(coalesce(cp.pin_list, ''), '\|') AS pin_value
 ),
-permits_by_pin AS (
-    WITH permits_expanded AS (
-        SELECT
-            trim(pin_value) AS pin10
-        FROM chi_permits AS cp
-        CROSS JOIN LATERAL unnest(
-            regexp_split_to_array(coalesce(cp.pin_list, ''), '\\s*\\|\\s*')
-        ) AS pin_value
-        WHERE pin_value <> ''
-    )
-    SELECT
-        p.pin,
-        count(perm.pin10) AS permits_total
-    FROM parcels AS p
-    LEFT JOIN permits_expanded AS perm ON perm.pin10 = p.pin10
-    GROUP BY p.pin
+permits AS (
+    SELECT pin10, count(*) AS permits_total
+    FROM permits_expanded
+    WHERE pin10 <> ''
+    GROUP BY pin10
 ),
-violations_norm AS (
-    SELECT
-        upper(
-            regexp_replace(
-                trim(concat_ws(' ', street_number, street_direction, street_name, street_type)),
-                '\\s+',
-                ' ',
-                'g'
-            )
-        ) AS addr_norm,
-        violation_status AS status
+violations_unique AS (
+    SELECT DISTINCT ON (coalesce(nullif(id, ''), 'row:' || ctid::text))
+        wow_building_key(
+            concat_ws(' ', street_number, street_direction, street_name, street_type)
+        ) AS building_key,
+        violation_status
     FROM chi_violations
+    ORDER BY
+        coalesce(nullif(id, ''), 'row:' || ctid::text),
+        violation_last_modified_date DESC NULLS LAST
 ),
-violations_by_pin AS (
+violations AS (
     SELECT
-        p.pin,
-        count(v.addr_norm) AS violations_total,
-        count(v.addr_norm) FILTER (
-            WHERE coalesce(v.status, '') ILIKE 'open%'
-        ) AS violations_open
-    FROM parcels AS p
-    LEFT JOIN violations_norm AS v ON v.addr_norm <> '' AND v.addr_norm = p.addr_norm
-    GROUP BY p.pin
+        building_key,
+        count(*) AS violations_total,
+        count(*) FILTER (WHERE violation_status ILIKE 'open%') AS violations_open
+    FROM violations_unique
+    WHERE building_key IS NOT NULL
+    GROUP BY building_key
 ),
-requests_norm AS (
-    SELECT
-        upper(
-            regexp_replace(
-                trim(concat_ws(' ', street_number, street_direction, street_name, street_type)),
-                '\\s+',
-                ' ',
-                'g'
-            )
-        ) AS addr_norm
+requests_unique AS (
+    SELECT DISTINCT ON (coalesce(nullif(sr_number, ''), 'row:' || ctid::text))
+        wow_building_key(
+            concat_ws(' ', street_number, street_direction, street_name, street_type)
+        ) AS building_key
     FROM chi_311
+    ORDER BY
+        coalesce(nullif(sr_number, ''), 'row:' || ctid::text),
+        last_modified_date DESC NULLS LAST
 ),
-requests_by_pin AS (
-    SELECT
-        p.pin,
-        count(r.addr_norm) AS requests_311_total
-    FROM parcels AS p
-    LEFT JOIN requests_norm AS r ON r.addr_norm <> '' AND r.addr_norm = p.addr_norm
-    GROUP BY p.pin
+requests AS (
+    SELECT building_key, count(*) AS requests_311_total
+    FROM requests_unique
+    WHERE building_key IS NOT NULL
+    GROUP BY building_key
 )
 SELECT
     p.pin,
     coalesce(permits.permits_total, 0) AS permits_total,
-    coalesce(viol.violations_open, 0) AS violations_open,
-    coalesce(viol.violations_total, 0) AS violations_total,
-    coalesce(req.requests_311_total, 0) AS requests_311_total
-FROM parcels AS p
-LEFT JOIN permits_by_pin AS permits ON permits.pin = p.pin
-LEFT JOIN violations_by_pin AS viol ON viol.pin = p.pin
-LEFT JOIN requests_by_pin AS req ON req.pin = p.pin;
+    coalesce(violations.violations_open, 0) AS violations_open,
+    coalesce(violations.violations_total, 0) AS violations_total,
+    coalesce(requests.requests_311_total, 0) AS requests_311_total
+FROM wow_parcels AS p
+LEFT JOIN permits USING (pin10)
+LEFT JOIN violations USING (building_key)
+LEFT JOIN requests USING (building_key);
 
 CREATE INDEX ON wow_indicators (pin);

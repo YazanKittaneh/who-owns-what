@@ -54,6 +54,8 @@ export type AddressRecord = {
   ward: string | null;
   community_area: string | null;
   census_tract: string | null;
+  /** Same value for every parcel in a building; see SummaryCalculation.ts. */
+  building_key?: string | null;
   permits_total: number | null;
   violations_open: number | null;
   violations_total: number | null;

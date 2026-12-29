@@ -126,8 +126,8 @@ class TestAddressNearbySql:
                 ),
             ],
         )
-        nycdb_ctx.builder.ensure_dataset("chi_parcels", force_refresh=True)
-        nycdb_ctx.builder.ensure_dataset("chi_owners", force_refresh=True)
+        nycdb_ctx.builder.ensure_dataset("chi_parcels")
+        nycdb_ctx.builder.ensure_dataset("chi_owners")
         nycdb_ctx.builder.run_sql_file(ROOT_SQL_DIR / "create_parcels_table.sql")
 
     def test_returns_only_parcels_inside_radius(self, db, nycdb_ctx):
