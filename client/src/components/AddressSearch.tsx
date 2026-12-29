@@ -28,6 +28,9 @@ export interface SearchAddress {
   pin: string;
 }
 
+/** The search worked but found nothing. Any other error means the search itself failed. */
+export class AddressNotFoundError extends Error {}
+
 export interface AddressSearchProps {
   onFormSubmit: (searchAddress: SearchAddress, error: any) => void;
   labelText: string | JSX.Element;
@@ -39,6 +42,8 @@ export interface AddressSearchProps {
 type State = {
   isLoading: boolean;
   results: SearchAddress[];
+  /** The normalized query that `results` answers; the input may have moved on. */
+  resultsFor: string;
 };
 
 export function makeEmptySearchAddress(): SearchAddress {
@@ -142,6 +147,7 @@ export default class AddressSearch extends React.Component<AddressSearchProps, S
     this.state = {
       isLoading: false,
       results: [],
+      resultsFor: "",
     };
   }
 
@@ -173,6 +179,7 @@ export default class AddressSearch extends React.Component<AddressSearchProps, S
       this.setState({
         isLoading: false,
         results: limitedResults,
+        resultsFor: normalizeAddressSearchQuery(query),
       });
       return limitedResults;
     }
@@ -187,8 +194,10 @@ export default class AddressSearch extends React.Component<AddressSearchProps, S
       this.setState({
         isLoading: false,
         results: limitedResults,
+        resultsFor: normalizeAddressSearchQuery(query),
       });
-      cacheSearchResults(query, limitedResults);
+      // Not cached when empty, so that searching again really does look again.
+      if (limitedResults.length) cacheSearchResults(query, limitedResults);
       return limitedResults;
     } finally {
       this.activeSearch = undefined;
@@ -210,6 +219,7 @@ export default class AddressSearch extends React.Component<AddressSearchProps, S
       this.setState({
         isLoading: false,
         results: cachedResults.slice(0, SEARCH_RESULTS_LIMIT),
+        resultsFor: normalizeAddressSearchQuery(normalizedValue),
       });
       return;
     }
@@ -225,14 +235,21 @@ export default class AddressSearch extends React.Component<AddressSearchProps, S
         if (this.isUnmounted) {
           return;
         }
+        // The user is still typing, so this is not a failed submit. Submitting
+        // the form retries the search and reports any error from there.
         this.setState({ isLoading: false, results: [] });
-        this.props.onFormSubmit(makeEmptySearchAddress(), e);
       }
     }, SEARCH_DEBOUNCE_MS);
   }
 
+  /** Suggestions for the text in the box now, not for what it said a moment ago. */
+  currentResults(ds: ControllerStateAndHelpers<SearchAddress>): SearchAddress[] {
+    const { results, resultsFor } = this.state;
+    return resultsFor === normalizeAddressSearchQuery(ds.inputValue || "") ? results : [];
+  }
+
   selectFirstResult(ds: ControllerStateAndHelpers<SearchAddress>): boolean {
-    const { results } = this.state;
+    const results = this.currentResults(ds);
     if (results.length === 0) return false;
     const index = ds.highlightedIndex === null ? 0 : ds.highlightedIndex;
     const boundedIndex = Math.max(0, Math.min(index, results.length - 1));
@@ -293,8 +310,10 @@ export default class AddressSearch extends React.Component<AddressSearchProps, S
       return;
     }
 
-    let results = this.state.results;
+    let results = this.currentResults(ds);
+    let index = ds.highlightedIndex === null ? 0 : ds.highlightedIndex;
     if (!results.length) {
+      index = 0;
       this.clearPendingSearch();
       this.setState({ isLoading: true });
       try {
@@ -312,11 +331,10 @@ export default class AddressSearch extends React.Component<AddressSearchProps, S
     }
 
     if (!results.length) {
-      this.props.onFormSubmit(makeEmptySearchAddress(), new Error("No matching address found."));
+      this.props.onFormSubmit(makeEmptySearchAddress(), new AddressNotFoundError());
       return;
     }
 
-    const index = ds.highlightedIndex === null ? 0 : ds.highlightedIndex;
     const boundedIndex = Math.max(0, Math.min(index, results.length - 1));
     ds.selectItem(results[boundedIndex]);
   }
