@@ -148,6 +148,24 @@ class TestDatasetLoading:
         finally:
             other.conn.close()
 
+    def test_losing_the_connection_stops_the_writes_and_frees_the_lock(self):
+        builder = dbtool.ChiDbBuilder(TEST_DB, is_testing=True)
+        other = dbtool.ChiDbBuilder(TEST_DB, is_testing=True)
+        try:
+            with pytest.raises(ZeroDivisionError):  # the first error, not the cleanup's
+                with builder.only_refresh():
+                    pid = builder.conn.get_backend_pid()
+                    with self.db.cursor() as cur:
+                        cur.execute("SELECT pg_terminate_backend(%s, 5000)", [pid])
+                    with pytest.raises(psycopg2.Error):
+                        builder.do_tables_exist("chi_geographies")
+                    1 / 0
+            with other.only_refresh():
+                pass
+        finally:
+            builder.conn.close()
+            other.conn.close()
+
     def last_status(self):
         return self.query_one(
             "SELECT status FROM data_load_audit ORDER BY loaded_at DESC LIMIT 1"

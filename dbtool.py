@@ -595,29 +595,40 @@ class ChiDbBuilder:
     def only_refresh(self) -> Iterator[None]:
         """Hold the refresh lock: two at once would mix up each other's tables.
 
-        The lock lives on its own connection, so that a failed statement on the
-        working connection cannot stop it from being released. A build holds it
-        throughout, and the loads inside that build share it.
+        The lock belongs to the connection that does the writing, so losing that
+        connection ends both together. A build holds the lock throughout, and the
+        loads inside that build share it.
         """
         if self.holds_refresh_lock:
             yield
             return
 
-        lock_conn = self.db.connection()
-        lock_conn.autocommit = True
-        try:
-            with lock_conn.cursor() as cursor:
+        with self.conn:
+            with self.conn.cursor() as cursor:
                 cursor.execute("SELECT pg_try_advisory_lock(hashtext('wow-refresh'))")
                 if not cursor.fetchone()[0]:
                     raise RuntimeError("Another data refresh is already running.")
-                self.holds_refresh_lock = True
-                try:
-                    yield
-                finally:
-                    self.holds_refresh_lock = False
-                    cursor.execute("SELECT pg_advisory_unlock(hashtext('wow-refresh'))")
+        self.holds_refresh_lock = True
+        try:
+            yield
+        except BaseException:
+            try:
+                self.conn.rollback()  # an aborted transaction would refuse the unlock
+                self.release_refresh_lock()
+            except Exception as error:
+                # The connection is gone, and the lock with it. Report what went
+                # wrong first, not this.
+                print(f"Could not release the refresh lock: {error}")
+            raise
+        else:
+            self.release_refresh_lock()
         finally:
-            lock_conn.close()
+            self.holds_refresh_lock = False
+
+    def release_refresh_lock(self) -> None:
+        with self.conn:
+            with self.conn.cursor() as cursor:
+                cursor.execute("SELECT pg_advisory_unlock(hashtext('wow-refresh'))")
 
     def do_tables_exist(self, *names: str) -> bool:
         with self.conn:
