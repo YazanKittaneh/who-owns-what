@@ -38,10 +38,13 @@ const OwnerPage: React.FC<RouteComponentProps<RouteParams>> = ({ match }) => {
   const ownerKey = match.params.ownerKey || "";
   const [data, setData] = React.useState<OwnerProfileResults | null>(null);
   const [isLoading, setLoading] = React.useState(true);
+  const [hasError, setHasError] = React.useState(false);
+  const [attempt, setAttempt] = React.useState(0);
 
   React.useEffect(() => {
     let cancelled = false;
     setLoading(true);
+    setHasError(false);
 
     APIClient.getCurrentOwnerProfile(ownerType, ownerKey)
       .then((result) => {
@@ -52,6 +55,7 @@ const OwnerPage: React.FC<RouteComponentProps<RouteParams>> = ({ match }) => {
       .catch(() => {
         if (!cancelled) {
           setData(null);
+          setHasError(true);
         }
       })
       .finally(() => {
@@ -63,7 +67,7 @@ const OwnerPage: React.FC<RouteComponentProps<RouteParams>> = ({ match }) => {
     return () => {
       cancelled = true;
     };
-  }, [ownerKey, ownerType]);
+  }, [ownerKey, ownerType, attempt]);
 
   const owner = data?.owner;
   const parcels = data?.result || [];
@@ -98,6 +102,15 @@ const OwnerPage: React.FC<RouteComponentProps<RouteParams>> = ({ match }) => {
             <p>
               <Trans>Loading owner profile...</Trans>
             </p>
+          </section>
+        ) : hasError ? (
+          <section className="OwnerPage__section card" role="alert">
+            <p>
+              <Trans>We could not load this owner profile.</Trans>
+            </p>
+            <button className="btn btn-primary" onClick={() => setAttempt(attempt + 1)}>
+              <Trans>Try again</Trans>
+            </button>
           </section>
         ) : parcels.length === 0 ? (
           <section className="OwnerPage__section card">
