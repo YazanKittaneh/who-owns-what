@@ -28,6 +28,9 @@ export interface SearchAddress {
   pin: string;
 }
 
+/** The search worked but found nothing. Any other error means the search itself failed. */
+export class AddressNotFoundError extends Error {}
+
 export interface AddressSearchProps {
   onFormSubmit: (searchAddress: SearchAddress, error: any) => void;
   labelText: string | JSX.Element;
@@ -39,6 +42,8 @@ export interface AddressSearchProps {
 type State = {
   isLoading: boolean;
   results: SearchAddress[];
+  /** The normalized query that `results` answers; the input may have moved on. */
+  resultsFor: string;
 };
 
 export function makeEmptySearchAddress(): SearchAddress {
@@ -81,7 +86,9 @@ function getCachedSearchResults(query: string): SearchAddress[] | null {
     const rawEntry = window.sessionStorage.getItem(`${SEARCH_CACHE_PREFIX}${cacheKey}`);
     if (!rawEntry) return null;
     const parsedEntry = JSON.parse(rawEntry);
-    if (!parsedEntry || parsedEntry.expiresAt <= now || !Array.isArray(parsedEntry.results)) {
+    // Older versions of the app also stored empty results; look those up again.
+    const hasResults = Array.isArray(parsedEntry?.results) && parsedEntry.results.length > 0;
+    if (!hasResults || parsedEntry.expiresAt <= now) {
       window.sessionStorage.removeItem(`${SEARCH_CACHE_PREFIX}${cacheKey}`);
       return null;
     }
@@ -136,12 +143,15 @@ export default class AddressSearch extends React.Component<AddressSearchProps, S
   private pendingSearch?: number;
   private activeSearch?: AbortController;
   private isUnmounted = false;
+  /** Goes up on every cancel, so a slow submit can tell that it was replaced. */
+  private searchVersion = 0;
 
   constructor(props: AddressSearchProps) {
     super(props);
     this.state = {
       isLoading: false,
       results: [],
+      resultsFor: "",
     };
   }
 
@@ -155,7 +165,9 @@ export default class AddressSearch extends React.Component<AddressSearchProps, S
     }
   }
 
+  /** Cancel any search in progress. Every way of changing the text must call this. */
   clearPendingSearch() {
+    this.searchVersion++;
     if (this.pendingSearch) {
       window.clearTimeout(this.pendingSearch);
       this.pendingSearch = undefined;
@@ -173,13 +185,15 @@ export default class AddressSearch extends React.Component<AddressSearchProps, S
       this.setState({
         isLoading: false,
         results: limitedResults,
+        resultsFor: normalizeAddressSearchQuery(query),
       });
       return limitedResults;
     }
 
-    this.activeSearch = new AbortController();
+    const search = new AbortController();
+    this.activeSearch = search;
     try {
-      const results = await fetchSearchResults(query, this.activeSearch.signal);
+      const results = await fetchSearchResults(query, search.signal);
       if (this.isUnmounted) {
         return [];
       }
@@ -187,11 +201,14 @@ export default class AddressSearch extends React.Component<AddressSearchProps, S
       this.setState({
         isLoading: false,
         results: limitedResults,
+        resultsFor: normalizeAddressSearchQuery(query),
       });
-      cacheSearchResults(query, limitedResults);
+      // Not cached when empty, so that searching again really does look again.
+      if (limitedResults.length) cacheSearchResults(query, limitedResults);
       return limitedResults;
     } finally {
-      this.activeSearch = undefined;
+      // A newer search may have replaced this one; leave that one cancellable.
+      if (this.activeSearch === search) this.activeSearch = undefined;
     }
   }
 
@@ -210,6 +227,7 @@ export default class AddressSearch extends React.Component<AddressSearchProps, S
       this.setState({
         isLoading: false,
         results: cachedResults.slice(0, SEARCH_RESULTS_LIMIT),
+        resultsFor: normalizeAddressSearchQuery(normalizedValue),
       });
       return;
     }
@@ -225,14 +243,21 @@ export default class AddressSearch extends React.Component<AddressSearchProps, S
         if (this.isUnmounted) {
           return;
         }
+        // The user is still typing, so this is not a failed submit. Submitting
+        // the form retries the search and reports any error from there.
         this.setState({ isLoading: false, results: [] });
-        this.props.onFormSubmit(makeEmptySearchAddress(), e);
       }
     }, SEARCH_DEBOUNCE_MS);
   }
 
+  /** Suggestions for the text in the box now, not for what it said a moment ago. */
+  currentResults(ds: ControllerStateAndHelpers<SearchAddress>): SearchAddress[] {
+    const { results, resultsFor } = this.state;
+    return resultsFor === normalizeAddressSearchQuery(ds.inputValue || "") ? results : [];
+  }
+
   selectFirstResult(ds: ControllerStateAndHelpers<SearchAddress>): boolean {
-    const { results } = this.state;
+    const results = this.currentResults(ds);
     if (results.length === 0) return false;
     const index = ds.highlightedIndex === null ? 0 : ds.highlightedIndex;
     const boundedIndex = Math.max(0, Math.min(index, results.length - 1));
@@ -244,7 +269,7 @@ export default class AddressSearch extends React.Component<AddressSearchProps, S
     ds: ControllerStateAndHelpers<SearchAddress>,
     event: React.KeyboardEvent
   ) {
-    const { results } = this.state;
+    const results = this.currentResults(ds);
     if (event.keyCode === KEY_ENTER) {
       if (this.selectFirstResult(ds)) {
         event.preventDefault();
@@ -269,7 +294,9 @@ export default class AddressSearch extends React.Component<AddressSearchProps, S
       }
     }
     if (event.keyCode === KEY_ESC) {
+      this.clearPendingSearch();
       this.setState({
+        isLoading: false,
         results: [],
       });
     }
@@ -293,16 +320,21 @@ export default class AddressSearch extends React.Component<AddressSearchProps, S
       return;
     }
 
-    let results = this.state.results;
+    let results = this.currentResults(ds);
+    let index = ds.highlightedIndex === null ? 0 : ds.highlightedIndex;
     if (!results.length) {
+      index = 0;
       this.clearPendingSearch();
+      const searchVersion = this.searchVersion;
       this.setState({ isLoading: true });
       try {
         results = await this.loadSearchResults(inputValue);
+        if (searchVersion !== this.searchVersion) return;
       } catch (e) {
         if (e instanceof DOMException && e.name === "AbortError") {
           return;
         }
+        if (searchVersion !== this.searchVersion) return;
         if (!this.isUnmounted) {
           this.setState({ isLoading: false, results: [] });
         }
@@ -312,11 +344,10 @@ export default class AddressSearch extends React.Component<AddressSearchProps, S
     }
 
     if (!results.length) {
-      this.props.onFormSubmit(makeEmptySearchAddress(), new Error("No matching address found."));
+      this.props.onFormSubmit(makeEmptySearchAddress(), new AddressNotFoundError());
       return;
     }
 
-    const index = ds.highlightedIndex === null ? 0 : ds.highlightedIndex;
     const boundedIndex = Math.max(0, Math.min(index, results.length - 1));
     ds.selectItem(results[boundedIndex]);
   }
@@ -355,8 +386,9 @@ export default class AddressSearch extends React.Component<AddressSearchProps, S
             onKeyDown: (e) => this.handleAutocompleteKeyDown(downshift, e),
             onChange: (e) => this.handleInputValueChange(e.currentTarget.value),
           };
+          const suggestions = this.currentResults(downshift);
           const suggestsClasses = ["geosuggest__suggests"];
-          if (!(downshift.isOpen && this.state.results.length > 0)) {
+          if (!(downshift.isOpen && suggestions.length > 0)) {
             suggestsClasses.push("geosuggest__suggests--hidden");
           }
 
@@ -381,7 +413,7 @@ export default class AddressSearch extends React.Component<AddressSearchProps, S
                     </div>
                     <div className="geosuggest__suggests-wrapper">
                       <ul className={suggestsClasses.join(" ")} {...downshift.getMenuProps()}>
-                        {this.state.results.map((item, index) => {
+                        {suggestions.map((item, index) => {
                           const classes = ["geosuggest__item"];
                           if (downshift.highlightedIndex === index) {
                             classes.push("geosuggest__item--active");

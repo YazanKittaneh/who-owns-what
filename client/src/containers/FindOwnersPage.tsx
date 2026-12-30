@@ -1,11 +1,11 @@
 import React from "react";
 import { Link, useLocation } from "react-router-dom";
-import { Trans } from "@lingui/macro";
+import { Plural, Trans } from "@lingui/macro";
 import { CSVDownloader } from "react-papaparse";
 import { Button } from "@justfixnyc/component-library";
 
 import Page from "components/Page";
-import AddressSearch, { SearchAddress } from "components/AddressSearch";
+import AddressSearch, { AddressNotFoundError, SearchAddress } from "components/AddressSearch";
 import APIClient from "components/APIClient";
 import {
   AddressRecord,
@@ -21,6 +21,7 @@ import {
   createRouteForOwnerPage,
   createRouteForSavedListsPage,
 } from "routes";
+import { HTTPError } from "error-reporting";
 import { parseLocaleFromPath } from "i18n";
 import { isLegacyPath } from "components/WowzaToggle";
 import { isSavedNearbyItem, removeSavedNearbyItem, saveNearbyOwner } from "util/savedNearbyLists";
@@ -100,7 +101,8 @@ const FindOwnersPage: React.FC = () => {
   const locale = parseLocaleFromPath(location.pathname) || undefined;
   const legacy = isLegacyPath(location.pathname);
 
-  const [searchPin, setSearchPin] = React.useState<string>("");
+  // A new object for every submit, so searching the same address again retries it.
+  const [search, setSearch] = React.useState<{ pin: string } | null>(null);
   const [radiusM, setRadiusM] = React.useState<number>(250);
   const [buildingTypes, setBuildingTypes] = React.useState<string[]>(
     BUILDING_TYPE_OPTIONS.map((option) => option.value)
@@ -108,7 +110,7 @@ const FindOwnersPage: React.FC = () => {
   const [portfolioSize, setPortfolioSize] = React.useState<string>("any");
   const [data, setData] = React.useState<OwnerAreaSearchResults | null>(null);
   const [isLoading, setLoading] = React.useState(false);
-  const [error, setError] = React.useState<string | null>(null);
+  const [error, setError] = React.useState<React.ReactNode>(null);
   const [selectedParcel, setSelectedParcel] = React.useState<OwnerAreaSearchParcel | null>(null);
   const [selectedOwner, setSelectedOwner] = React.useState<OwnerAreaSearchOwner | null>(null);
   const [selectedParcelDetail, setSelectedParcelDetail] = React.useState<AddressRecord | null>(
@@ -122,7 +124,7 @@ const FindOwnersPage: React.FC = () => {
     PORTFOLIO_SIZE_OPTIONS[0];
 
   React.useEffect(() => {
-    if (!searchPin) {
+    if (!search) {
       return;
     }
 
@@ -131,7 +133,7 @@ const FindOwnersPage: React.FC = () => {
     setError(null);
 
     APIClient.searchOwnersByArea({
-      pin: searchPin,
+      pin: search.pin,
       radiusM,
       buildingTypes,
       minParcels: selectedPortfolioSize.min,
@@ -143,10 +145,12 @@ const FindOwnersPage: React.FC = () => {
           setData(result);
         }
       })
-      .catch((searchError) => {
+      .catch((e) => {
         if (!cancelled) {
           setData(null);
-          setError(searchError instanceof Error ? searchError.message : "Search failed.");
+          // The address exists but has no mapped parcel; the page says so itself.
+          if (e instanceof HTTPError && e.status === 404) return;
+          setError(<Trans>We could not load nearby owners. Please try again in a moment.</Trans>);
         }
       })
       .finally(() => {
@@ -158,12 +162,22 @@ const FindOwnersPage: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [searchPin, radiusM, buildingTypes, selectedPortfolioSize.min, selectedPortfolioSize.max]);
+  }, [search, radiusM, buildingTypes, selectedPortfolioSize.min, selectedPortfolioSize.max]);
 
   const handleAddressSubmit = React.useCallback(
     (searchAddress: SearchAddress, searchError: any) => {
       if (searchError) {
-        setError(searchError instanceof Error ? searchError.message : "Address search failed.");
+        // Drop the previous search, which could still be loading.
+        setSearch(null);
+        setLoading(false);
+        setData(null);
+        setError(
+          searchError instanceof AddressNotFoundError ? (
+            <Trans>No matching address found.</Trans>
+          ) : (
+            <Trans>We could not search for that address. Please try again in a moment.</Trans>
+          )
+        );
         return;
       }
 
@@ -171,7 +185,7 @@ const FindOwnersPage: React.FC = () => {
         return;
       }
 
-      setSearchPin(searchAddress.pin);
+      setSearch({ pin: searchAddress.pin });
     },
     []
   );
@@ -293,14 +307,14 @@ const FindOwnersPage: React.FC = () => {
           mailingAddress: formatMailing(owner),
           parcelCount: owner.parcel_count || 0,
           parcelPins: owner.parcels.map((parcel) => parcel.pin),
-          sourcePin: searchPin,
+          sourcePin: search?.pin || "",
           nearestDistanceM: owner.nearest_distance_m ?? null,
         });
       }
 
       setSavedVersion((value) => value + 1);
     },
-    [searchPin]
+    [search]
   );
 
   return (
@@ -413,7 +427,11 @@ const FindOwnersPage: React.FC = () => {
           </div>
         </section>
 
-        {!searchPin ? (
+        {error ? (
+          <section className="FindOwnersPage__empty card" role="alert">
+            <p>{error}</p>
+          </section>
+        ) : !search ? (
           <section className="FindOwnersPage__empty card">
             <p>
               <Trans>Search an address to load nearby owners and parcels on the map.</Trans>
@@ -424,10 +442,6 @@ const FindOwnersPage: React.FC = () => {
             <p>
               <Trans>Loading nearby owners...</Trans>
             </p>
-          </section>
-        ) : error ? (
-          <section className="FindOwnersPage__empty card">
-            <p>{error}</p>
           </section>
         ) : data?.seed ? (
           <>
@@ -507,11 +521,15 @@ const FindOwnersPage: React.FC = () => {
                           </div>
                           <div className="FindOwnersPage__ownerMeta">
                             <span>
-                              {owner.parcel_count === 1
-                                ? "1 parcel"
-                                : `${owner.parcel_count} parcels`}
+                              <Plural
+                                value={owner.parcel_count || 0}
+                                one="# parcel"
+                                other="# parcels"
+                              />
                             </span>
-                            <span>Nearest {owner.nearest_distance_m ?? "?"}m</span>
+                            <span>
+                              <Trans>Nearest {owner.nearest_distance_m ?? "?"}m</Trans>
+                            </span>
                             {owner.same_owner && (
                               <span className="FindOwnersPage__sameOwnerBadge">
                                 <Trans>Same owner</Trans>
@@ -532,9 +550,11 @@ const FindOwnersPage: React.FC = () => {
                               `owner:${owner.owner_id ? "id" : "name"}:${
                                 owner.owner_id || owner.owner_name || owner.owner_key
                               }`
-                            )
-                              ? "Remove from saved"
-                              : "Save owner"}
+                            ) ? (
+                              <Trans>Remove from saved</Trans>
+                            ) : (
+                              <Trans>Save owner</Trans>
+                            )}
                           </button>
                         </div>
                         <div className="FindOwnersPage__parcelLinks">
@@ -547,7 +567,9 @@ const FindOwnersPage: React.FC = () => {
                             </Link>
                           ))}
                           {owner.parcels.length > 6 && (
-                            <span>+{owner.parcels.length - 6} more parcels</span>
+                            <span>
+                              <Trans>+{owner.parcels.length - 6} more parcels</Trans>
+                            </span>
                           )}
                         </div>
                       </article>
