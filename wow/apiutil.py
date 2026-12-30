@@ -21,6 +21,15 @@ class InvalidFormError(Exception):
         )
 
 
+class DataUnavailable(Exception):
+    """The database is reachable but its tables have not been built yet."""
+
+    def as_json_response(self):
+        return JsonResponse(
+            {"error": "Property data is not available right now."}, status=503
+        )
+
+
 class AuthorizationError(Exception):
     def __init__(self, msg):
         self.msg = msg
@@ -98,7 +107,7 @@ def api(fn):
         request.is_api_request = True
         try:
             response = fn(request, *args, **kwargs)
-        except (InvalidFormError, AuthorizationError) as e:
+        except (InvalidFormError, AuthorizationError, DataUnavailable) as e:
             response = e.as_json_response()
         except Ratelimited:
             response = JsonResponse(
@@ -145,6 +154,25 @@ def authorize_for_signature(request):
 
 def authorize_for_admin(request):
     authorize_with_token(request, "token", settings.ADMIN_API_TOKEN)
+
+
+def can_view_contacts(request) -> bool:
+    """Whether this caller may see phone numbers, emails and skip-trace records.
+
+    Public pages share endpoints with operator tools, so callers without the
+    admin token get the same response with those details left out.
+    """
+    try:
+        authorize_for_admin(request)
+    except AuthorizationError:
+        return False
+    return True
+
+
+def prevent_caching(response):
+    """Keep contact details out of the CDN and the browser cache."""
+    response["Cache-Control"] = "private, no-store"
+    return response
 
 
 def authorize_for_gce(request):

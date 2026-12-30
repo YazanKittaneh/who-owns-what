@@ -428,7 +428,7 @@ def test_address_search_smoke_uses_pin_search_contract(rf, monkeypatch):
 
 
 def test_address_query_smoke_returns_cleaned_numeric_fields(rf, monkeypatch):
-    monkeypatch.setattr(views, "attach_propstream_records", lambda rows: rows)
+    monkeypatch.setattr(views, "attach_propstream_records", lambda request, rows: rows)
     monkeypatch.setattr(
         views,
         "call_db_func",
@@ -505,7 +505,7 @@ def test_address_overview_map_smoke_returns_bounds_results_and_truncation(
 
 
 def test_address_nearby_smoke_returns_owner_and_mailing_fields(rf, monkeypatch):
-    monkeypatch.setattr(views, "enrich_nearby_rows_with_contacts", lambda rows: rows)
+    monkeypatch.setattr(views, "enrich_nearby_rows_with_contacts", lambda rows, _: rows)
     monkeypatch.setattr(
         views,
         "exec_db_query",

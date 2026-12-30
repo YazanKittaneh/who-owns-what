@@ -23,7 +23,23 @@ PIN_REGEX = r"^\d{14}$"
 BBL_REGEX = r"^\d{10}$"
 
 
-class PinForm(forms.Form):
+class DefaultsMixin:
+    """Fill omitted optional fields from their declared `initial` value.
+
+    Django uses `initial` only to render a form, so without this an omitted
+    `limit` or `radius_m` reaches the SQL as NULL.
+    """
+
+    def clean(self):
+        data = super().clean()  # type: ignore[misc]
+        for name, field in self.fields.items():  # type: ignore[attr-defined]
+            if data.get(name) in (None, "") and field.initial is not None:
+                if name not in self.errors:  # type: ignore[attr-defined]
+                    data[name] = field.initial
+        return data
+
+
+class PinForm(DefaultsMixin, forms.Form):
     pin = forms.CharField(
         validators=[RegexValidator(PIN_REGEX, message="This should be a 14-digit PIN.")]
     )
@@ -71,7 +87,7 @@ class AddressSearchForm(forms.Form):
     q = forms.CharField(required=True)
 
 
-class MapViewportForm(forms.Form):
+class MapViewportForm(DefaultsMixin, forms.Form):
     north = forms.FloatField(required=True)
     south = forms.FloatField(required=True)
     east = forms.FloatField(required=True)
@@ -113,7 +129,7 @@ class CurrentOwnerForm(forms.Form):
         return data
 
 
-class EntitySearchForm(forms.Form):
+class EntitySearchForm(DefaultsMixin, forms.Form):
     """Form for searching entities by name."""
 
     q = forms.CharField(required=True, min_length=2, max_length=500)
@@ -176,7 +192,7 @@ class OwnerSearchByAreaForm(PinForm):
         return data
 
 
-class ContactConfidenceFilterForm(forms.Form):
+class ContactConfidenceFilterForm(DefaultsMixin, forms.Form):
     """Form for filtering contacts by confidence score."""
 
     min_confidence = forms.IntegerField(

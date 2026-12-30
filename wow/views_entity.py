@@ -89,7 +89,8 @@ def group_nearby_owner_rows(rows: list[Dict[str, Any]]) -> list[Dict[str, Any]]:
 @api
 @ratelimit(key=client_ip, rate="60/m", block=True)
 def entity_search(request):
-    """Search for entities by name with fuzzy matching."""
+    """Admin endpoint to search for entities by name with fuzzy matching."""
+    apiutil.authorize_for_admin(request)
     args = get_validated_form_data(EntitySearchForm, request.GET)
     query = args["q"]
     entity_type = args.get("entity_type") or "all"
@@ -152,7 +153,8 @@ def entity_search(request):
 @api
 @ratelimit(key=client_ip, rate="60/m", block=True)
 def entity_contacts(request):
-    """Get contact information for a specific entity."""
+    """Admin endpoint to get contact information for a specific entity."""
+    apiutil.authorize_for_admin(request)
     args = get_validated_form_data(EntityContactsForm, request.GET)
     entity_id = args["entity_id"]
     min_confidence = args.get("min_confidence") or 70
@@ -218,7 +220,7 @@ def entity_contacts(request):
                 for row in cursor.fetchall()
             ]
 
-            return JsonResponse(
+            response = JsonResponse(
                 {
                     "entity": {
                         "id": entity_row[0],
@@ -230,6 +232,7 @@ def entity_contacts(request):
                     "min_confidence": min_confidence,
                 }
             )
+            return apiutil.prevent_caching(response)
     except ProgrammingError as error:
         if not is_missing_db_object_error(error):
             raise
@@ -241,7 +244,11 @@ def entity_contacts(request):
 @api
 @ratelimit(key=client_ip, rate="30/m", block=True)
 def parcel_entities(request):
-    """Get entities and their contacts associated with a parcel PIN."""
+    """Get entities associated with a parcel PIN.
+
+    Contact details are included only for admin callers.
+    """
+    show_contacts = apiutil.can_view_contacts(request)
     args = get_validated_form_data(NearbyPropertiesForm, request.GET)
     pin = args["pin"]
 
@@ -272,7 +279,7 @@ def parcel_entities(request):
             entity_ids = [row[0] for row in entity_rows]
 
             contacts_by_entity: Dict[int, list[Dict[str, Any]]] = {}
-            if entity_ids:
+            if entity_ids and show_contacts:
                 cursor.execute(
                     """
                     SELECT
@@ -320,10 +327,12 @@ def parcel_entities(request):
                 for row in entity_rows
             ]
 
-        nearby_rows = get_nearby_rows(pin, args["radius_m"], args["limit"])
+        nearby_rows = get_nearby_rows(
+            pin, args["radius_m"], args["limit"], show_contacts
+        )
         nearby_owners = group_nearby_owner_rows(nearby_rows)
 
-        return JsonResponse(
+        response = JsonResponse(
             {
                 "pin": pin,
                 "entities": entities,
@@ -334,6 +343,7 @@ def parcel_entities(request):
                 },
             }
         )
+        return apiutil.prevent_caching(response)
     except ProgrammingError as error:
         if not is_missing_db_object_error(error):
             raise

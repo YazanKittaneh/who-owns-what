@@ -88,7 +88,7 @@ class ChiDbContext:
     def load_dataset(self, name: str):
         """Load the given Chicago dataset into the database."""
 
-        self.builder.ensure_dataset(name, force_refresh=True)
+        self.builder.ensure_dataset(name)
 
     def _write_csv_to_file(self, csvfile, namedtuples):
         header_row = [unmunge_colname(colname) for colname in namedtuples[0]._fields]
@@ -113,7 +113,7 @@ class ChiDbContext:
         and then run all our custom SQL.
         """
         self.ensure_supplemental_source_tables()
-        self.builder.build(force_refresh=True)
+        self.builder.build()
         self.ensure_summary_tables()
 
     def ensure_supplemental_source_tables(self) -> None:
@@ -140,4 +140,7 @@ def nycdb_ctx(get_cursor):
     """
 
     with tempfile.TemporaryDirectory() as dirname:
-        yield ChiDbContext(dirname, get_cursor)
+        ctx = ChiDbContext(dirname, get_cursor)
+        yield ctx
+        # The next module drops this database, which an open connection blocks.
+        ctx.builder.conn.close()

@@ -30,6 +30,11 @@ python scripts/import_contact_enrichment.py docs/contact-enrichment-template.csv
 - `GET /api/entity/search?q=example` - Search entities by name
 - `GET /api/entity/contacts?entity_id=123` - Get contacts for an entity
 - `GET /api/parcel/entities?pin=12345678901234` - Get entities for a parcel
+
+Phone numbers, emails and imported PropStream records are for admins only. Send
+`Authorization: Token $ADMIN_API_TOKEN` to see them. Without it, the two
+`entity` endpoints return 401, and `parcel/entities`, `address`,
+`address/nearby` and `address/buildinginfo` leave those details out.
 - `GET /api/admin/contact-coverage` - Admin dashboard for contact stats
 
 ### Frontend Component

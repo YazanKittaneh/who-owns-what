@@ -166,8 +166,8 @@ class TestOwnerSearchByAreaSql:
                 ),
             ],
         )
-        nycdb_ctx.builder.ensure_dataset("chi_parcels", force_refresh=True)
-        nycdb_ctx.builder.ensure_dataset("chi_owners", force_refresh=True)
+        nycdb_ctx.builder.ensure_dataset("chi_parcels")
+        nycdb_ctx.builder.ensure_dataset("chi_owners")
         nycdb_ctx.builder.run_sql_file(ROOT_SQL_DIR / "create_parcels_table.sql")
 
     def test_seed_query_returns_search_center_parcel(self, db, nycdb_ctx):
