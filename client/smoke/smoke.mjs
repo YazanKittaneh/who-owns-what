@@ -16,6 +16,7 @@ import { API, PIN } from "./fixtures.mjs";
 
 const BUILD_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "build");
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css" };
+const TIMEOUT_MS = 30000;
 // Map tiles and web fonts are part of the page; nothing else should be contacted.
 const EXPECTED_HOSTS = /(^|\.)(tile\.openstreetmap\.org|fonts\.googleapis\.com|fonts\.gstatic\.com)$/;
 
@@ -79,7 +80,7 @@ async function visit(path, expected, { api = {}, act, saved = {} } = {}) {
 async function textOnceItHas(page, phrases) {
   const read = async () => (await page.locator("#root").innerText()).replace(/\s+/g, " ");
   const missing = (text) => phrases.filter((p) => !text.toLowerCase().includes(p.toLowerCase()));
-  const deadline = Date.now() + 10000;
+  const deadline = Date.now() + TIMEOUT_MS;
   let text = await read();
   while (missing(text).length && Date.now() < deadline) {
     await page.waitForTimeout(100);
@@ -97,7 +98,7 @@ const submit = (page) => page.getByRole("button", { name: "Search area" }).click
 /** Type an address and wait for the background search to answer. */
 async function type(page, value) {
   await Promise.all([
-    page.waitForResponse((r) => r.url().includes("/api/address/search"), { timeout: 10000 }),
+    page.waitForResponse((r) => r.url().includes("/api/address/search"), { timeout: TIMEOUT_MS }),
     box(page).fill(value),
   ]);
 }
@@ -117,10 +118,12 @@ async function replaceWhileSubmitting(replace, expectedText) {
     },
     act: async (page) => {
       const searchSent = () =>
-        page.waitForRequest((r) => r.url().includes("/api/address/search"), { timeout: 10000 });
+        page.waitForRequest((r) => r.url().includes("/api/address/search"), {
+          timeout: TIMEOUT_MS,
+        });
       await Promise.all([searchSent(), box(page).fill("100 sample")]);
       const [submitted] = await Promise.all([searchSent(), box(page).press("Enter")]);
-      const over = { predicate: (r) => r === submitted, timeout: 10000 };
+      const over = { predicate: (r) => r === submitted, timeout: TIMEOUT_MS };
       const finished = Promise.race([
         page.waitForEvent("requestfinished", over),
         page.waitForEvent("requestfailed", over), // cancelled, as it should be
@@ -155,7 +158,11 @@ const checks = {
 
   "portfolio table puts Chicago counts in the right columns": async () => {
     const { extra: cells } = await visit(`${property}/portfolio`, ["102 SAMPLE ST"], {
-      act: (page) => page.locator("tr", { hasText: "102 SAMPLE ST" }).locator("td").allInnerTexts(),
+      act: async (page) => {
+        const row = page.locator("tr", { hasText: "102 SAMPLE ST" });
+        await row.waitFor(); // allInnerTexts() does not wait for the table to load
+        return row.locator("td").allInnerTexts();
+      },
     });
     const counts = cells.map((c) => c.trim()).filter((c) => ["22", "33", "44"].includes(c));
     assert.deepEqual(counts, ["44", "22", "33"], "expected 311, open, then total violations");
@@ -288,7 +295,7 @@ const checks = {
         await submit(page);
         await textOnceItHas(page, ["No matching address found"]);
         await Promise.all([
-          page.waitForResponse((r) => r.url().includes("search-by-area"), { timeout: 10000 }),
+          page.waitForResponse((r) => r.url().includes("search-by-area"), { timeout: TIMEOUT_MS }),
           release(),
         ]);
       },
@@ -297,7 +304,14 @@ const checks = {
   },
 };
 
-const results = await Promise.allSettled(Object.values(checks).map((check) => check()));
+// A few at a time: small CI machines cannot keep 20 pages responsive at once.
+const waiting = Object.values(checks).map((check, i) => ({ check, i }));
+const results = [];
+const runWaiting = async () => {
+  for (let next = waiting.shift(); next; next = waiting.shift())
+    [results[next.i]] = await Promise.allSettled([next.check()]);
+};
+await Promise.all([runWaiting(), runWaiting(), runWaiting(), runWaiting()]);
 results.forEach((result, i) => {
   const name = Object.keys(checks)[i];
   console.log(result.status === "fulfilled" ? `ok    ${name}` : `FAIL  ${name}`);
