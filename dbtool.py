@@ -577,6 +577,7 @@ class ChiDbBuilder:
     ) -> None:
         self.db = db
         self.is_testing = is_testing
+        self.holds_refresh_lock = False
 
         if data_dir is None:
             if is_testing:
@@ -592,18 +593,31 @@ class ChiDbBuilder:
 
     @contextmanager
     def only_refresh(self) -> Iterator[None]:
-        """Hold the refresh lock: two at once would mix up each other's tables."""
-        with self.conn:
-            with self.conn.cursor() as cursor:
+        """Hold the refresh lock: two at once would mix up each other's tables.
+
+        The lock lives on its own connection, so that a failed statement on the
+        working connection cannot stop it from being released. A build holds it
+        throughout, and the loads inside that build share it.
+        """
+        if self.holds_refresh_lock:
+            yield
+            return
+
+        lock_conn = self.db.connection()
+        lock_conn.autocommit = True
+        try:
+            with lock_conn.cursor() as cursor:
                 cursor.execute("SELECT pg_try_advisory_lock(hashtext('wow-refresh'))")
                 if not cursor.fetchone()[0]:
                     raise RuntimeError("Another data refresh is already running.")
-        try:
-            yield
-        finally:
-            with self.conn:
-                with self.conn.cursor() as cursor:
+                self.holds_refresh_lock = True
+                try:
+                    yield
+                finally:
+                    self.holds_refresh_lock = False
                     cursor.execute("SELECT pg_advisory_unlock(hashtext('wow-refresh'))")
+        finally:
+            lock_conn.close()
 
     def do_tables_exist(self, *names: str) -> bool:
         with self.conn:
@@ -683,6 +697,10 @@ class ChiDbBuilder:
 
     def load_csv(self, spec: DatasetSpec) -> None:
         """Replace a table with its CSV, or leave the table as it was."""
+        with self.only_refresh():
+            self._load_csv(spec)
+
+    def _load_csv(self, spec: DatasetSpec) -> None:
         csv_path = self.data_dir / spec.csv_filename
         if not csv_path.exists():
             print(
@@ -704,7 +722,7 @@ class ChiDbBuilder:
             return
 
         try:
-            with self.only_refresh(), tempfile.NamedTemporaryFile(
+            with tempfile.NamedTemporaryFile(
                 mode="w+", newline="", encoding="utf-8"
             ) as staged:
                 columns, row_count = self.stage_csv(spec, csv_path, staged)

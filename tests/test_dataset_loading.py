@@ -1,6 +1,7 @@
 """A bad or missing download must never empty a table that already has data."""
 import csv
 
+import psycopg2
 import pytest
 
 import dbtool
@@ -118,6 +119,34 @@ class TestDatasetLoading:
         finally:
             other.conn.close()
         self.ctx.load_dataset("chi_geographies")  # the lock was released
+
+    def test_a_missing_file_changes_nothing_while_another_refresh_runs(self):
+        self.csv_path.unlink()
+        audits = "SELECT count(*) FROM data_load_audit"
+        before = self.query_one(audits)
+        other = dbtool.ChiDbBuilder(TEST_DB, is_testing=True)
+        try:
+            with other.only_refresh():
+                with pytest.raises(RuntimeError, match="already running"):
+                    self.ctx.load_dataset("chi_geographies")
+        finally:
+            other.conn.close()
+        assert self.query_one(audits) == before
+
+    def test_a_failed_statement_keeps_its_error_and_releases_the_lock(self):
+        builder = self.ctx.builder
+        with pytest.raises(psycopg2.errors.UndefinedTable):
+            with builder.only_refresh():
+                # Leaves the connection in an aborted transaction.
+                builder.conn.cursor().execute("SELECT * FROM no_such_table")
+        builder.conn.rollback()
+
+        other = dbtool.ChiDbBuilder(TEST_DB, is_testing=True)
+        try:
+            with other.only_refresh():
+                pass
+        finally:
+            other.conn.close()
 
     def last_status(self):
         return self.query_one(

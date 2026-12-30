@@ -19,6 +19,7 @@ CONDO_PINS = [f"{CONDO_PIN10}{unit:04d}" for unit in range(1, 21)]
 HOUSE_PIN10 = "1000000002"
 HOUSE_PIN = f"{HOUSE_PIN10}0000"
 PULASKI_PIN = "10000000030000"
+ODD_DATE_PIN = "99999999990000"
 
 
 def parcel(pin):
@@ -53,7 +54,7 @@ def violation(id, number, street, status="OPEN", date="2024-03-05", modified="")
 class TestBuildingCounts:
     @pytest.fixture(autouse=True, scope="class")
     def build(self, db, nycdb_ctx):
-        pins = CONDO_PINS + [HOUSE_PIN, PULASKI_PIN]
+        pins = CONDO_PINS + [HOUSE_PIN, PULASKI_PIN, ODD_DATE_PIN]
         nycdb_ctx.write_csv("chi_parcels.csv", [parcel(pin) for pin in pins])
         nycdb_ctx.write_csv(
             "chi_owners.csv",
@@ -81,6 +82,8 @@ class TestBuildingCounts:
                 # A day that does not exist must not abort the build.
                 ChiPermits(id="P2", issue_date="2024-02-30", pin_list=PULASKI_PIN[:10]),
                 ChiPermits(id="P3", issue_date="0000-01-01", pin_list=""),
+                # Not a date: must not be read as December.
+                ChiPermits(id="P4", issue_date="2024-123", pin_list="9999999999"),
             ],
         )
         nycdb_ctx.write_csv(
@@ -199,15 +202,25 @@ class TestBuildingCounts:
                 FROM wow_indicatorhistory_monthly
                 GROUP BY pin
             ) AS h USING (pin)
-            WHERE i.violations_open <> h.violations_open
+            WHERE i.pin <> '99999999990000' AND (
+                i.violations_open <> h.violations_open
                 OR i.requests_311_total <> h.requests
                 OR i.permits_total <> h.permits
                 -- V5's newest copy has no date, so only the total includes it.
                 OR i.violations_total <> h.violations + (i.pin = %s)::int
+            )
             """,
             PULASKI_PIN,
         )
         assert rows == []
+
+    def test_a_malformed_date_is_left_out_of_the_history(self):
+        rows = self.query(
+            "SELECT * FROM wow_indicatorhistory_monthly WHERE pin = %s", ODD_DATE_PIN
+        )
+        assert rows == []
+        [row] = self.query("SELECT * FROM wow_indicators WHERE pin = %s", ODD_DATE_PIN)
+        assert row["permits_total"] == 1
 
     def test_address_api_exposes_the_building_key(self):
         rows = self.query("SELECT * FROM get_assoc_addrs_from_pin(%s)", CONDO_PINS[0])

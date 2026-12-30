@@ -11,7 +11,7 @@ WITH permits_expanded AS (
     SELECT DISTINCT ON (permit_key, pin10)
         coalesce(nullif(cp.id, ''), 'row:' || cp.ctid::text) AS permit_key,
         left(regexp_replace(pin_value, '\D', '', 'g'), 10) AS pin10,
-        CASE WHEN cp.issue_date ~ '^(19|20)[0-9]{2}-(0[1-9]|1[0-2])' THEN (left(cp.issue_date, 7) || '-01')::date END AS month
+        CASE WHEN cp.issue_date ~ '^(19|20)[0-9]{2}-(0[1-9]|1[0-2])([^0-9]|$)' THEN (left(cp.issue_date, 7) || '-01')::date END AS month
     FROM chi_permits AS cp
     CROSS JOIN LATERAL regexp_split_to_table(coalesce(cp.pin_list, ''), '\|') AS pin_value
     ORDER BY permit_key, pin10, month NULLS LAST
@@ -21,7 +21,7 @@ violations_unique AS (
         wow_building_key(
             concat_ws(' ', street_number, street_direction, street_name, street_type)
         ) AS building_key,
-        CASE WHEN violation_date ~ '^(19|20)[0-9]{2}-(0[1-9]|1[0-2])' THEN (left(violation_date, 7) || '-01')::date END AS month,
+        CASE WHEN violation_date ~ '^(19|20)[0-9]{2}-(0[1-9]|1[0-2])([^0-9]|$)' THEN (left(violation_date, 7) || '-01')::date END AS month,
         violation_status
     FROM chi_violations
     ORDER BY
@@ -33,7 +33,7 @@ requests_unique AS (
         wow_building_key(
             concat_ws(' ', street_number, street_direction, street_name, street_type)
         ) AS building_key,
-        CASE WHEN created_date ~ '^(19|20)[0-9]{2}-(0[1-9]|1[0-2])' THEN (left(created_date, 7) || '-01')::date END AS month
+        CASE WHEN created_date ~ '^(19|20)[0-9]{2}-(0[1-9]|1[0-2])([^0-9]|$)' THEN (left(created_date, 7) || '-01')::date END AS month
     FROM chi_311
     ORDER BY
         coalesce(nullif(sr_number, ''), 'row:' || ctid::text),
