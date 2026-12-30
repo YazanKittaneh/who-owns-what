@@ -86,7 +86,8 @@ function getCachedSearchResults(query: string): SearchAddress[] | null {
     const rawEntry = window.sessionStorage.getItem(`${SEARCH_CACHE_PREFIX}${cacheKey}`);
     if (!rawEntry) return null;
     const parsedEntry = JSON.parse(rawEntry);
-    if (!parsedEntry || parsedEntry.expiresAt <= now || !Array.isArray(parsedEntry.results)) {
+    // Older versions of the app also stored empty results; look those up again.
+    if (!parsedEntry || parsedEntry.expiresAt <= now || !parsedEntry.results?.length) {
       window.sessionStorage.removeItem(`${SEARCH_CACHE_PREFIX}${cacheKey}`);
       return null;
     }
@@ -141,6 +142,8 @@ export default class AddressSearch extends React.Component<AddressSearchProps, S
   private pendingSearch?: number;
   private activeSearch?: AbortController;
   private isUnmounted = false;
+  /** Goes up whenever the text changes, so a slow submit can tell it was replaced. */
+  private inputVersion = 0;
 
   constructor(props: AddressSearchProps) {
     super(props);
@@ -184,9 +187,10 @@ export default class AddressSearch extends React.Component<AddressSearchProps, S
       return limitedResults;
     }
 
-    this.activeSearch = new AbortController();
+    const search = new AbortController();
+    this.activeSearch = search;
     try {
-      const results = await fetchSearchResults(query, this.activeSearch.signal);
+      const results = await fetchSearchResults(query, search.signal);
       if (this.isUnmounted) {
         return [];
       }
@@ -200,11 +204,13 @@ export default class AddressSearch extends React.Component<AddressSearchProps, S
       if (limitedResults.length) cacheSearchResults(query, limitedResults);
       return limitedResults;
     } finally {
-      this.activeSearch = undefined;
+      // A newer search may have replaced this one; leave that one cancellable.
+      if (this.activeSearch === search) this.activeSearch = undefined;
     }
   }
 
   handleInputValueChange(value: string) {
+    this.inputVersion++;
     const normalizedValue = value.trim();
     if (!normalizedValue) {
       this.clearPendingSearch();
@@ -261,7 +267,7 @@ export default class AddressSearch extends React.Component<AddressSearchProps, S
     ds: ControllerStateAndHelpers<SearchAddress>,
     event: React.KeyboardEvent
   ) {
-    const { results } = this.state;
+    const results = this.currentResults(ds);
     if (event.keyCode === KEY_ENTER) {
       if (this.selectFirstResult(ds)) {
         event.preventDefault();
@@ -314,14 +320,17 @@ export default class AddressSearch extends React.Component<AddressSearchProps, S
     let index = ds.highlightedIndex === null ? 0 : ds.highlightedIndex;
     if (!results.length) {
       index = 0;
+      const inputVersion = this.inputVersion;
       this.clearPendingSearch();
       this.setState({ isLoading: true });
       try {
         results = await this.loadSearchResults(inputValue);
+        if (inputVersion !== this.inputVersion) return;
       } catch (e) {
         if (e instanceof DOMException && e.name === "AbortError") {
           return;
         }
+        if (inputVersion !== this.inputVersion) return;
         if (!this.isUnmounted) {
           this.setState({ isLoading: false, results: [] });
         }
@@ -373,8 +382,9 @@ export default class AddressSearch extends React.Component<AddressSearchProps, S
             onKeyDown: (e) => this.handleAutocompleteKeyDown(downshift, e),
             onChange: (e) => this.handleInputValueChange(e.currentTarget.value),
           };
+          const suggestions = this.currentResults(downshift);
           const suggestsClasses = ["geosuggest__suggests"];
-          if (!(downshift.isOpen && this.state.results.length > 0)) {
+          if (!(downshift.isOpen && suggestions.length > 0)) {
             suggestsClasses.push("geosuggest__suggests--hidden");
           }
 
@@ -399,7 +409,7 @@ export default class AddressSearch extends React.Component<AddressSearchProps, S
                     </div>
                     <div className="geosuggest__suggests-wrapper">
                       <ul className={suggestsClasses.join(" ")} {...downshift.getMenuProps()}>
-                        {this.state.results.map((item, index) => {
+                        {suggestions.map((item, index) => {
                           const classes = ["geosuggest__item"];
                           if (downshift.highlightedIndex === index) {
                             classes.push("geosuggest__item--active");

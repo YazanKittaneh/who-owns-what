@@ -165,6 +165,50 @@ const checks = {
     });
     assert.equal(ownerSearches, 0, "the previous address was submitted");
   },
+  "Tab then Enter cannot pick a suggestion for the previous text": async () => {
+    let ownerSearches = 0;
+    let searches = 0;
+    await visit("/en/find-owners", ["No matching address found"], {
+      api: {
+        "/api/address/search": () => (++searches === 1 ? undefined : { json: { result: [] } }),
+        "/api/owner/search-by-area": () => void ownerSearches++,
+      },
+      act: async (page) => {
+        await type(page, "100 sample");
+        await page.getByText("100 SAMPLE ST").first().waitFor();
+        await box(page).fill("999 nowhere");
+        await page.keyboard.press("Tab");
+        await page.keyboard.press("Enter");
+      },
+    });
+    assert.equal(ownerSearches, 0, "the previous address was submitted");
+  },
+  "a submit still loading is dropped when the text changes": async () => {
+    let ownerSearches = 0;
+    let release;
+    const held = new Promise((resolve) => (release = resolve));
+    const requests = [];
+    const { extra: finalText } = await visit("/en/find-owners", ["Find nearby owners"], {
+      api: {
+        // Both lookups for the first text are held; the second text finds nothing.
+        "/api/address/search": () =>
+          requests.push(1) <= 2 ? held.then(() => undefined) : { json: { result: [] } },
+        "/api/owner/search-by-area": () => void ownerSearches++,
+      },
+      act: async (page) => {
+        const searchSent = () =>
+          page.waitForRequest((r) => r.url().includes("/api/address/search"), { timeout: 10000 });
+        await Promise.all([searchSent(), box(page).fill("100 sample")]);
+        await Promise.all([searchSent(), box(page).press("Enter")]);
+        await box(page).fill("999 nowhere");
+        release();
+        await page.waitForTimeout(1000); // long enough for a wrong submit to show up
+        return box(page).inputValue();
+      },
+    });
+    assert.equal(ownerSearches, 0, "the replaced address was submitted");
+    assert.equal(finalText, "999 nowhere", "the typed text was overwritten");
+  },
   "an address search outage is not reported as no match": async () => {
     const { text } = await visit("/en/find-owners", ["We could not search for that address"], {
       api: { "/api/address/search": FAILURE },
