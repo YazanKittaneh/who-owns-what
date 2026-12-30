@@ -37,11 +37,15 @@ const browser = await chromium.launch();
 /**
  * Load a page and return its text, its crashes, and any unexpected hosts.
  * `api` replaces responses by path: { status, json }, or a function returning one.
- * `expected` text must appear before the page is judged.
+ * `saved` seeds session storage. `expected` text must appear before the page is judged.
  */
-async function visit(path, expected, { api = {}, act } = {}) {
+async function visit(path, expected, { api = {}, act, saved = {} } = {}) {
   const context = await browser.newContext({ locale: "en-US" });
   const page = await context.newPage();
+  await page.addInitScript((entries) => {
+    for (const [key, value] of Object.entries(entries))
+      sessionStorage.setItem(key, JSON.stringify(value));
+  }, saved);
   const crashes = [];
   const strangers = new Set();
   page.on("pageerror", (error) => crashes.push(String(error)));
@@ -96,6 +100,40 @@ async function type(page, value) {
     page.waitForResponse((r) => r.url().includes("/api/address/search"), { timeout: 10000 }),
     box(page).fill(value),
   ]);
+}
+
+/** Submit an address, replace it before its lookup answers, then let it answer. */
+async function replaceWhileSubmitting(replace, expectedText) {
+  let ownerSearches = 0;
+  let release;
+  const held = new Promise((resolve) => (release = resolve));
+  let searches = 0;
+  const { extra: finalText } = await visit("/en/find-owners", ["Find nearby owners"], {
+    api: {
+      // The autocomplete and the submit for the first text; later lookups find nothing.
+      "/api/address/search": () =>
+        ++searches <= 2 ? held.then(() => undefined) : { json: { result: [] } },
+      "/api/owner/search-by-area": () => void ownerSearches++,
+    },
+    act: async (page) => {
+      const searchSent = () =>
+        page.waitForRequest((r) => r.url().includes("/api/address/search"), { timeout: 10000 });
+      await Promise.all([searchSent(), box(page).fill("100 sample")]);
+      const [submitted] = await Promise.all([searchSent(), box(page).press("Enter")]);
+      const over = { predicate: (r) => r === submitted, timeout: 10000 };
+      const finished = Promise.race([
+        page.waitForEvent("requestfinished", over),
+        page.waitForEvent("requestfailed", over), // cancelled, as it should be
+      ]);
+      await replace(page);
+      release();
+      await finished;
+      await page.waitForTimeout(500); // the page has the answer; let it react
+      return box(page).inputValue();
+    },
+  });
+  assert.equal(ownerSearches, 0, "the replaced address was submitted");
+  assert.equal(finalText, expectedText, "the text was overwritten");
 }
 
 const checks = {
@@ -168,9 +206,13 @@ const checks = {
   "Tab then Enter cannot pick a suggestion for the previous text": async () => {
     let ownerSearches = 0;
     let searches = 0;
+    let release;
+    // Hold the new text's lookup, so the old suggestions are the only ones loaded.
+    const held = new Promise((resolve) => (release = resolve));
+    const nothing = { json: { result: [] } };
     await visit("/en/find-owners", ["No matching address found"], {
       api: {
-        "/api/address/search": () => (++searches === 1 ? undefined : { json: { result: [] } }),
+        "/api/address/search": () => (++searches === 1 ? undefined : held.then(() => nothing)),
         "/api/owner/search-by-area": () => void ownerSearches++,
       },
       act: async (page) => {
@@ -179,35 +221,22 @@ const checks = {
         await box(page).fill("999 nowhere");
         await page.keyboard.press("Tab");
         await page.keyboard.press("Enter");
+        release();
       },
     });
     assert.equal(ownerSearches, 0, "the previous address was submitted");
   },
-  "a submit still loading is dropped when the text changes": async () => {
-    let ownerSearches = 0;
-    let release;
-    const held = new Promise((resolve) => (release = resolve));
-    const requests = [];
-    const { extra: finalText } = await visit("/en/find-owners", ["Find nearby owners"], {
-      api: {
-        // Both lookups for the first text are held; the second text finds nothing.
-        "/api/address/search": () =>
-          requests.push(1) <= 2 ? held.then(() => undefined) : { json: { result: [] } },
-        "/api/owner/search-by-area": () => void ownerSearches++,
-      },
-      act: async (page) => {
-        const searchSent = () =>
-          page.waitForRequest((r) => r.url().includes("/api/address/search"), { timeout: 10000 });
-        await Promise.all([searchSent(), box(page).fill("100 sample")]);
-        await Promise.all([searchSent(), box(page).press("Enter")]);
-        await box(page).fill("999 nowhere");
-        release();
-        await page.waitForTimeout(1000); // long enough for a wrong submit to show up
-        return box(page).inputValue();
-      },
-    });
-    assert.equal(ownerSearches, 0, "the replaced address was submitted");
-    assert.equal(finalText, "999 nowhere", "the typed text was overwritten");
+  "a submit still loading is dropped when the text changes": () =>
+    replaceWhileSubmitting((page) => box(page).fill("999 nowhere"), "999 nowhere"),
+  "a submit still loading is dropped by Escape": () =>
+    replaceWhileSubmitting((page) => box(page).press("Escape"), ""),
+  "unusable saved results are looked up again": async () => {
+    for (const results of [[], "not a list"]) {
+      await visit("/en/find-owners", ["100 SAMPLE ST"], {
+        saved: { "wow-address-search:100 sample": { expiresAt: Date.now() + 60000, results } },
+        act: (page) => type(page, "100 sample"),
+      });
+    }
   },
   "an address search outage is not reported as no match": async () => {
     const { text } = await visit("/en/find-owners", ["We could not search for that address"], {

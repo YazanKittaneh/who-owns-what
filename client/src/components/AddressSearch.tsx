@@ -87,7 +87,8 @@ function getCachedSearchResults(query: string): SearchAddress[] | null {
     if (!rawEntry) return null;
     const parsedEntry = JSON.parse(rawEntry);
     // Older versions of the app also stored empty results; look those up again.
-    if (!parsedEntry || parsedEntry.expiresAt <= now || !parsedEntry.results?.length) {
+    const hasResults = Array.isArray(parsedEntry?.results) && parsedEntry.results.length > 0;
+    if (!hasResults || parsedEntry.expiresAt <= now) {
       window.sessionStorage.removeItem(`${SEARCH_CACHE_PREFIX}${cacheKey}`);
       return null;
     }
@@ -142,8 +143,8 @@ export default class AddressSearch extends React.Component<AddressSearchProps, S
   private pendingSearch?: number;
   private activeSearch?: AbortController;
   private isUnmounted = false;
-  /** Goes up whenever the text changes, so a slow submit can tell it was replaced. */
-  private inputVersion = 0;
+  /** Goes up on every cancel, so a slow submit can tell that it was replaced. */
+  private searchVersion = 0;
 
   constructor(props: AddressSearchProps) {
     super(props);
@@ -164,7 +165,9 @@ export default class AddressSearch extends React.Component<AddressSearchProps, S
     }
   }
 
+  /** Cancel any search in progress. Every way of changing the text must call this. */
   clearPendingSearch() {
+    this.searchVersion++;
     if (this.pendingSearch) {
       window.clearTimeout(this.pendingSearch);
       this.pendingSearch = undefined;
@@ -210,7 +213,6 @@ export default class AddressSearch extends React.Component<AddressSearchProps, S
   }
 
   handleInputValueChange(value: string) {
-    this.inputVersion++;
     const normalizedValue = value.trim();
     if (!normalizedValue) {
       this.clearPendingSearch();
@@ -292,7 +294,9 @@ export default class AddressSearch extends React.Component<AddressSearchProps, S
       }
     }
     if (event.keyCode === KEY_ESC) {
+      this.clearPendingSearch();
       this.setState({
+        isLoading: false,
         results: [],
       });
     }
@@ -320,17 +324,17 @@ export default class AddressSearch extends React.Component<AddressSearchProps, S
     let index = ds.highlightedIndex === null ? 0 : ds.highlightedIndex;
     if (!results.length) {
       index = 0;
-      const inputVersion = this.inputVersion;
       this.clearPendingSearch();
+      const searchVersion = this.searchVersion;
       this.setState({ isLoading: true });
       try {
         results = await this.loadSearchResults(inputValue);
-        if (inputVersion !== this.inputVersion) return;
+        if (searchVersion !== this.searchVersion) return;
       } catch (e) {
         if (e instanceof DOMException && e.name === "AbortError") {
           return;
         }
-        if (inputVersion !== this.inputVersion) return;
+        if (searchVersion !== this.searchVersion) return;
         if (!this.isUnmounted) {
           this.setState({ isLoading: false, results: [] });
         }
