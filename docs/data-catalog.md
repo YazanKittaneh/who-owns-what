@@ -156,15 +156,24 @@ Legend:
 |---|---|---|---|
 | `GET /api/address/search` | `wow/sql/address_search.sql` | `wow_parcels` | Falls back to `wow/sql/address_search_fallback.sql` (`chi_parcels` + latest `chi_owners`) |
 | `GET /api/address` | `get_assoc_addrs_from_pin` (`sql/search_function_pin.sql`) | `wow_parcels`, `wow_indicators`, `wow_tax_sale_summary`, `wow_recorder_summary`, `wow_portfolios` | Falls back to `wow/sql/address_query_fallback.sql` |
-| `GET /api/address/overview-map` | `wow/sql/address_overview_map.sql` | `wow_parcels` | Returns empty result if WoW parcel tables missing |
-| `GET /api/address/nearby` | `wow/sql/address_nearby.sql` | `wow_parcels` | Returns empty result if WoW parcel tables missing |
-| `GET /api/owner/current` | `wow/sql/owner_current.sql` | `wow_parcels` | Returns empty result if WoW parcel tables missing |
+| `GET /api/address/overview-map` | `wow/sql/address_overview_map.sql` | `wow_parcels` | Returns 503 if WoW parcel tables missing |
+| `GET /api/address/nearby` | `wow/sql/address_nearby.sql` | `wow_parcels` | Returns 503 if WoW parcel tables missing |
+| `GET /api/owner/current` | `wow/sql/owner_current.sql` | `wow_parcels` | Returns 503 if WoW parcel tables missing |
 | `GET /api/address/buildinginfo` | `wow/sql/address_buildinginfo.sql` | `wow_parcels`, `wow_indicators`, `wow_tax_sale_summary`, `wow_recorder_summary` | Falls back to `wow/sql/address_query_fallback.sql` |
-| `GET /api/address/indicatorhistory?pin=` | `wow/sql/address_indicatorhistory_chi_with_ihs.sql` (or fallback to `..._chi.sql`) | `wow_indicatorhistory_monthly`, `wow_portfolios`, `chi_parcels`, `ihs_indicators` | If IHS tables missing, uses non-IHS timeline query |
+| `GET /api/address/indicatorhistory?pin=` | `wow/sql/address_indicatorhistory_chi_with_ihs.sql` (or fallback to `..._chi.sql`) | `wow_indicatorhistory_monthly`, `wow_portfolios`, `chi_parcels`, `ihs_indicators` | If IHS tables missing, uses non-IHS timeline query; returns 503 if WoW tables missing |
 | `GET /api/address/indicatorhistory?bbl=` | `wow/sql/address_indicatorhistory.sql` | NYC legacy tables | Legacy/NYC mode path |
 | `GET /api/address/aggregate` | `get_agg_info_from_pin` (`sql/agg_function.sql`) | `wow_parcels`, `wow_indicators`, `wow_portfolios` | No explicit fallback |
 | `GET /api/address/export` | `get_assoc_addrs_from_pin` (`sql/search_function_pin.sql`) | same as `/api/address` | No explicit fallback |
 | `GET /api/admin/data-coverage` | `wow.views.admin_data_coverage` | table existence/count checks across target datasets + `data_load_audit` | Reports missing/partial reasons explicitly; requires admin token |
+
+### How building counts work
+
+Violations and 311 requests are matched to parcels by street address, ignoring
+the unit (`wow_building_key`); permits are matched by 10-digit PIN. Every parcel
+in a building therefore shows the same counts. Portfolio totals take each
+building once, in `sql/agg_function.sql` and in
+`client/src/components/SummaryCalculation.ts`, which must stay in step. A permit
+that covers two buildings counts once for each.
 
 ### API fields sent but not strongly used in UI
 

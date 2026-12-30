@@ -133,8 +133,8 @@ class TestAddressSearchSql:
 
         nycdb_ctx.write_csv("chi_parcels.csv", parcels)
         nycdb_ctx.write_csv("chi_owners.csv", owners)
-        nycdb_ctx.builder.ensure_dataset("chi_parcels", force_refresh=True)
-        nycdb_ctx.builder.ensure_dataset("chi_owners", force_refresh=True)
+        nycdb_ctx.builder.ensure_dataset("chi_parcels")
+        nycdb_ctx.builder.ensure_dataset("chi_owners")
         if build_wow_parcels:
             nycdb_ctx.builder.run_sql_file(ROOT_SQL_DIR / "create_parcels_table.sql")
 

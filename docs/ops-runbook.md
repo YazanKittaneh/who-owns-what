@@ -56,6 +56,9 @@ docker compose -f docker-compose.prod.yml --profile with-cloudflare run --rm -T 
   api python dbtool.py builddb --update
 ```
 
+A missing, empty or cut-off CSV leaves the existing table alone. So does one with
+less than a third of the current rows; set `WOW_ALLOW_SHRINK=1` if that is intended.
+
 This rebuilds the objects defined by `who-owns-what.yml`, including:
 
 - `wow_parcels`
@@ -107,7 +110,8 @@ yarn --cwd client prettier:check
 ### Runtime smoke checks
 
 ```bash
-curl http://127.0.0.1:8000/api/health/
+curl http://127.0.0.1:8000/api/health/        # the app can reach its database
+curl -i http://127.0.0.1:8000/api/health/data/  # 200 when data is loaded, 503 lists what is missing
 curl 'http://127.0.0.1:8000/api/address/search?q=118%20n%20clark'
 curl 'http://127.0.0.1:8000/api/address?pin=<PIN_FROM_SEARCH>'
 curl 'http://127.0.0.1:8000/api/address/indicatorhistory?pin=<PIN_FROM_SEARCH>'
@@ -193,5 +197,5 @@ docker compose -f docker-compose.prod.yml --profile with-cloudflare run --rm -T 
 
 ## Notes
 
-- The current health endpoint is `/api/health/`, not `/health/`.
+- The current health endpoint is `/api/health/`, not `/health/`. Containers and deploys use it, so it stays green on an empty database. Point uptime monitoring at `/api/health/data/`.
 - This task does not change data placement, backup paths, or retention behavior, so `docs/data-storage-map.md` did not require an update.
