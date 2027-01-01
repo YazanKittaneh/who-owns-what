@@ -11,6 +11,9 @@ DATASETS="chi_parcels chi_owners chi_permits chi_violations chi_311"
 
 echo "[$(date -u +%Y-%m-%dT%H:%M:%SZ)] weekly refresh start"
 
+# Ask before downloading anything or moving the current files.
+sh "$REPO_DIR/scripts/load_prod_data.sh" --can-refresh
+
 mkdir -p "$STAGE_DIR"
 
 cd "$REPO_DIR"

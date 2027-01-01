@@ -1,7 +1,7 @@
 #!/bin/sh
 # Load the Chicago source files into a running WOW stack's database.
 #
-#   scripts/load_prod_data.sh [--first-load] [data directory]
+#   scripts/load_prod_data.sh [--first-load | --can-refresh] [data directory]
 #
 # Runs the loader with the running API's own image, network and database address,
 # so it always fills the database that the site reads. Nothing is changed unless
@@ -10,18 +10,21 @@
 #
 # --first-load also loads tax sales, recorder documents, business links and
 # neighborhood indicators. It is safe to repeat; the weekly refresh does not need
-# it, because those files do not change.
+# it, because those files do not change. A refresh is refused until a first load has
+# finished. --can-refresh only asks whether it has, and changes nothing.
 #
 # Does not run the owner-contact loaders or import PropStream records. Those stay
 # a separate, deliberate step.
 set -eu
 
 PROJECT=${WOW_PROJECT:-who-owns-what-prod}
-FIRST_LOAD=no
-if [ "${1:-}" = --first-load ]; then
-    FIRST_LOAD=yes
+MODE=refresh
+case "${1:-}" in
+--first-load | --can-refresh)
+    MODE=${1#--}
     shift
-fi
+    ;;
+esac
 DATA_DIR=${1:-/root/who-owns-what/data}
 SUPPLEMENTAL=supplemental-20260329
 EXPANSION=supplemental-20260331
@@ -70,7 +73,8 @@ run() {
 }
 
 # The site and the loader read the address with different code. Compare where each
-# one actually ends up before anything is written.
+# one actually ends up before anything is written. Connection errors name the
+# database's address, so they are not shown.
 # shellcheck disable=SC2016
 WHERE='SELECT current_database(), inet_server_addr(), inet_server_port(), extract(epoch FROM pg_postmaster_start_time())::bigint'
 site=$(docker exec -e WHERE="$WHERE" "$API" python manage.py shell -c '
@@ -78,28 +82,32 @@ import os
 from django.db import connections
 with connections["wow"].cursor() as cursor:
     cursor.execute(os.environ["WHERE"])
-    print("at", *cursor.fetchone())' | grep '^at ') || fail "the running API cannot reach its database"
+    print("at", *cursor.fetchone())' 2> /dev/null | grep '^at ') || fail "the running API cannot reach its database"
 loader=$(docker run --rm --network "$NETWORK" --env-file "$ENV_FILE" -e WHERE="$WHERE" "$IMAGE" python -c '
 import os
 from dbtool import DbContext
 with DbContext.from_url(os.environ["DATABASE_URL"]).connection().cursor() as cursor:
     cursor.execute(os.environ["WHERE"])
-    print("at", *cursor.fetchone())' | grep '^at ') || fail "the loader cannot reach the database"
+    print("at", *cursor.fetchone())' 2> /dev/null | grep '^at ') || fail "the loader cannot reach the database"
 [ "$site" = "$loader" ] || fail "the site and the loader would use different databases"
 
-# A refresh updates summaries of tables that only the first load creates.
-if [ "$FIRST_LOAD" = no ]; then
+# A refresh updates summaries of tables that only a finished first load has filled.
+if [ "$MODE" != first-load ]; then
     docker run --rm --network "$NETWORK" --env-file "$ENV_FILE" "$IMAGE" python -c '
 import os, sys
 from dbtool import DbContext
 with DbContext.from_url(os.environ["DATABASE_URL"]).connection().cursor() as cursor:
-    cursor.execute("SELECT to_regclass(%s)", ["chi_business_licenses"])
-    sys.exit(cursor.fetchone()[0] is None)' ||
-        fail "this database has never had its first load; use --first-load"
+    cursor.execute("SELECT to_regclass(%s)", ["data_load_audit"])
+    if cursor.fetchone()[0] is None:
+        sys.exit(1)
+    cursor.execute("SELECT 1 FROM data_load_audit WHERE dataset_name = %s", ["first_load"])
+    sys.exit(cursor.fetchone() is None)' 2> /dev/null ||
+        fail "this database has never finished its first load; use --first-load"
 fi
+[ "$MODE" != can-refresh ] || exit 0
 
 files=$CORE
-[ "$FIRST_LOAD" = no ] || files="$CORE $EXTRA"
+[ "$MODE" != first-load ] || files="$CORE $EXTRA"
 [ ! -e "$DATA_DIR/$OPTIONAL" ] || files="$files $OPTIONAL"
 # Read as the loader will: same user, same mount. A download that was cut off almost
 # never ends with a newline. $1 and $file belong to that shell.
@@ -108,6 +116,16 @@ run sh -c 'for file; do
     [ -s "data/$file" ] && head -c 1 "data/$file" > /dev/null &&
         [ -z "$(tail -c 1 "data/$file")" ] || { echo "  data/$file"; exit 1; }
 done' check $files || fail "that file is missing, empty, cut off or not readable by the loader"
+
+supplemental() { run python scripts/load_supplemental_data.py --data-dir "data/$SUPPLEMENTAL" "$@"; }
+indicators() {
+    run python scripts/load_source_expansion.py --data-dir "data/$EXPANSION" --dataset ihs_indicators "$@"
+}
+if [ "$MODE" = first-load ]; then
+    say "reading the files that only a first load needs"
+    supplemental --check || fail "that file is damaged or incomplete"
+    indicators --check || fail "that file is damaged or incomplete"
+fi
 
 bytes=0
 for file in $CORE; do
@@ -124,18 +142,27 @@ done
 
 say "loading core data into $PROJECT"
 run python dbtool.py builddb
-if [ "$FIRST_LOAD" = yes ]; then
+if [ "$MODE" = first-load ]; then
     say "loading tax sales, recorder documents and business links"
-    run python scripts/load_supplemental_data.py --data-dir "data/$SUPPLEMENTAL"
+    supplemental
     say "loading neighborhood indicators"
-    run python scripts/load_source_expansion.py \
-        --data-dir "data/$EXPANSION" --dataset ihs_indicators
+    indicators
 else
     say "updating the tax sale, recorder and business summaries"
-    run python scripts/load_supplemental_data.py --summaries-only
+    supplemental --summaries-only
 fi
 
 say "checking that the site has data to serve"
 docker exec "$(container api)" curl -fsS http://127.0.0.1:8000/api/health/data/
 echo
+if [ "$MODE" = first-load ]; then
+    # Only now may refreshes run.
+    run python -c '
+import os
+from dbtool import DbContext
+from load_audit import build_run_id, record_load_audit
+record_load_audit(
+    DbContext.from_url(os.environ["DATABASE_URL"]).connection(), dataset_name="first_load",
+    table_name=None, row_count=0, source_ref="load_prod_data.sh", run_id=build_run_id("first"))'
+fi
 say "done"

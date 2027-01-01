@@ -1,39 +1,25 @@
 #!/usr/bin/env python3
 import argparse
-import csv
 import os
 import sys
-import tempfile
-from dataclasses import dataclass
 from pathlib import Path
 
 ROOT_DIR = Path(__file__).resolve().parents[1]
 if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
-from csv_limits import set_max_csv_field_size_limit
 from dbtool import DbContext, create_missing_tables
 from load_audit import build_run_id, ensure_load_audit_table, record_load_audit
-
-
-set_max_csv_field_size_limit()
-
-
-@dataclass(frozen=True)
-class SupplementalDatasetSpec:
-    name: str
-    table: str
-    csv_relpath: str
-    sql_create_file: str
-    columns: list[tuple[str, str, str]]
+from supplemental_csv import CsvDataset, checked_copy, replace_rows
 
 
 SUPPLEMENTAL_DATASETS = [
-    SupplementalDatasetSpec(
+    CsvDataset(
         name="chi_tax_sale_annual",
         table="chi_tax_sale_annual",
         csv_relpath="tax/treasurer_annual_tax_sale.csv",
         sql_create_file="create_tax_sale_tables.sql",
+        source_rows=200_915,
         columns=[
             ("Tax Sale Year", "tax_sale_year", "text"),
             ("PIN", "pin", "text"),
@@ -55,11 +41,12 @@ SUPPLEMENTAL_DATASETS = [
             ("location_1", "location_1", "text"),
         ],
     ),
-    SupplementalDatasetSpec(
+    CsvDataset(
         name="chi_tax_sale_scavenger",
         table="chi_tax_sale_scavenger",
         csv_relpath="tax/treasurer_scavenger_tax_sale.csv",
         sql_create_file="create_tax_sale_tables.sql",
+        source_rows=5_609,
         columns=[
             ("Tax Sale Year", "tax_sale_year", "text"),
             ("PIN", "pin", "text"),
@@ -74,11 +61,12 @@ SUPPLEMENTAL_DATASETS = [
             ("location_1", "location_1", "text"),
         ],
     ),
-    SupplementalDatasetSpec(
+    CsvDataset(
         name="chi_recorder_documents",
         table="chi_recorder_documents",
         csv_relpath="recorder/recorder_foreclosures_mortgages_quitclaim_2013_2015.csv",
         sql_create_file="create_recorder_tables.sql",
+        source_rows=511_173,
         columns=[
             ("PIN", "pin", "text"),
             ("Document Number", "document_number", "text"),
@@ -93,11 +81,12 @@ SUPPLEMENTAL_DATASETS = [
             ("Location", "location", "text"),
         ],
     ),
-    SupplementalDatasetSpec(
+    CsvDataset(
         name="chi_business_owners",
         table="chi_business_owners",
         csv_relpath="corporate/chicago_business_owners.csv",
         sql_create_file="create_business_linkage_tables.sql",
+        source_rows=327_443,
         columns=[
             ("Account Number", "account_number", "text"),
             ("Legal Name", "legal_name", "text"),
@@ -109,11 +98,12 @@ SUPPLEMENTAL_DATASETS = [
             ("Title", "title", "text"),
         ],
     ),
-    SupplementalDatasetSpec(
+    CsvDataset(
         name="chi_business_licenses",
         table="chi_business_licenses",
         csv_relpath="corporate/chicago_business_licenses.csv",
         sql_create_file="create_business_linkage_tables.sql",
+        source_rows=1_192_014,
         columns=[
             ("ID", "id", "text"),
             ("LICENSE ID", "license_id", "text"),
@@ -189,6 +179,11 @@ def parse_args() -> argparse.Namespace:
         action="store_true",
         help="Skip raw CSV loads and only rebuild the derived WOW supplemental summaries.",
     )
+    parser.add_argument(
+        "--check",
+        action="store_true",
+        help="Read every file completely and change nothing.",
+    )
     return parser.parse_args()
 
 
@@ -199,9 +194,7 @@ def run_sql_file(conn, sql_path: Path) -> None:
             cursor.execute(sql)
 
 
-def load_dataset(
-    conn, data_dir: Path, spec: SupplementalDatasetSpec, run_id: str
-) -> None:
+def load_dataset(conn, data_dir: Path, spec: CsvDataset, run_id: str) -> None:
     csv_path = data_dir / spec.csv_relpath
     if not csv_path.exists():
         record_load_audit(
@@ -216,42 +209,8 @@ def load_dataset(
         )
         raise FileNotFoundError(f"Missing CSV for {spec.name}: {csv_path}")
 
-    source_headers = [source for source, _, _ in spec.columns]
-    dest_headers = [dest for _, dest, _ in spec.columns]
-    column_sql = ",".join(dest_headers)
-
     try:
-        with csv_path.open("r", newline="", encoding="utf-8", errors="replace") as src:
-            reader = csv.DictReader(src, strict=True)
-            row_count = 0
-            with tempfile.NamedTemporaryFile(
-                mode="w+", newline="", encoding="utf-8"
-            ) as filtered:
-                writer = csv.DictWriter(filtered, fieldnames=dest_headers)
-                writer.writeheader()
-                for row in reader:
-                    row_count += 1
-                    if None in row or None in row.values():
-                        raise ValueError(
-                            f"{csv_path} line {reader.line_num} has the wrong number"
-                            f" of columns; keeping {spec.table}."
-                        )
-                    writer.writerow(
-                        {
-                            dest: (row.get(source, "") or "").strip()
-                            for source, dest in zip(source_headers, dest_headers)
-                        }
-                    )
-                filtered.seek(0)
-                if row_count == 0:
-                    raise ValueError(f"{csv_path} has no rows; keeping {spec.table}.")
-                with conn:
-                    with conn.cursor() as cursor:
-                        cursor.execute(f"TRUNCATE {spec.table}")
-                        cursor.copy_expert(
-                            f"COPY {spec.table} ({column_sql}) FROM STDIN WITH CSV HEADER",
-                            filtered,
-                        )
+        row_count = replace_rows(conn, data_dir, spec)
     except Exception as error:
         record_load_audit(
             conn,
@@ -282,6 +241,11 @@ def main() -> None:
     root_dir = ROOT_DIR
     data_dir = (root_dir / args.data_dir).resolve()
     sql_dir = root_dir / "sql"
+    if args.check:
+        for spec in SUPPLEMENTAL_DATASETS:
+            with checked_copy(data_dir, spec) as (_, rows):
+                print(f"{spec.name}: {rows} rows")
+        return
     database_url = os.environ.get("DATABASE_URL", "")
     if not database_url:
         raise SystemExit("Please define DATABASE_URL in the environment.")

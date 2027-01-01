@@ -59,7 +59,13 @@ sh scripts/load_prod_data.sh /root/who-owns-what/data               # later refr
 
 It fills the database that the running `who-owns-what-prod` API uses, then checks
 `/api/health/data/`. Set `WOW_PROJECT` to use it on another stack. Sections 3 and
-4 are only for loading one package by itself; both empty their tables first.
+4 are only for loading one package by itself. A weekly refresh is refused until a
+first load has finished; after an interrupted one, run `--first-load` again.
+
+**Before production gets its data, the owner decides what the site shows of a
+property owner's mailing address.** It comes from the assessor's public record, and
+for a person it is often their home. Today the property page, the API and the CSV
+download all show it.
 
 The first load needs a complete business licence file. The copy downloaded on
 2026-03-30 stops partway (739,745 of 1,192,014 rows), and the loader refuses it.
@@ -71,8 +77,10 @@ curl -fL -o licenses.part "https://data.cityofchicago.org/api/v3/views/r5kz-chrr
   mv licenses.part chicago_business_licenses.csv
 ```
 
-A missing, empty or cut-off CSV leaves the existing table alone. So does one with
-less than a third of the current rows; set `WOW_ALLOW_SHRINK=1` if that is intended.
+A missing, empty or cut-off CSV leaves the existing table alone. So does a core file
+with less than a third of the current rows, and a supplemental file with fewer rows
+than its source listed (`source_rows` in the loaders). Set `WOW_ALLOW_SHRINK=1` to
+load one anyway.
 
 This rebuilds the objects defined by `who-owns-what.yml`, including:
 
@@ -85,7 +93,7 @@ This rebuilds the objects defined by `who-owns-what.yml`, including:
 ### 3. Load supplemental package
 
 ```bash
-docker compose -f docker-compose.prod.yml --profile with-cloudflare run --rm -T \
+docker compose --project-name who-owns-what-prod -f docker-compose.prod.yml --profile with-cloudflare run --rm -T \
   -v "$PWD/data:/app/data" \
   api python scripts/load_supplemental_data.py --data-dir data/supplemental-20260329
 ```
@@ -97,7 +105,7 @@ python scripts/fetch_source_expansion.py --output-dir data/supplemental-20260331
 python scripts/parse_ihs_html.py
 python scripts/extract_woodstock_metadata.py
 python scripts/scrape_bor_decisions.py
-docker compose -f docker-compose.prod.yml --profile with-cloudflare run --rm -T \
+docker compose --project-name who-owns-what-prod -f docker-compose.prod.yml --profile with-cloudflare run --rm -T \
   -v "$PWD/data:/app/data" \
   api python scripts/load_source_expansion.py --data-dir data/supplemental-20260331
 ```
@@ -154,8 +162,13 @@ curl -H "Authorization: Token $ADMIN_API_TOKEN" http://127.0.0.1:8000/api/admin/
 
 Revert the merge on `master` and let the deploy run. Do not just start the previous
 image: the compose file gives the API settings that only the matching code knows.
-Data loaded since then stays, but a timeline from before `wow_building_history`
-stays empty until its own tables are rebuilt.
+Data loaded since then stays. A release from before `wow_building_history` answers
+503 for timelines until its own table is rebuilt, which takes a while:
+
+```bash
+docker exec -i who-owns-what-prod-db-1 sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" "$POSTGRES_DB"' \
+  < sql/create_indicatorhistory_table.sql  # from the reverted checkout
+```
 
 ## Recovery Steps
 
@@ -198,20 +211,20 @@ stays empty until its own tables are rebuilt.
 ## Production Docker Commands
 
 ```bash
-docker compose -f docker-compose.prod.yml --profile with-cloudflare exec -T db \
+docker compose --project-name who-owns-what-prod -f docker-compose.prod.yml --profile with-cloudflare exec -T db \
   psql -U wow -d wow -c 'CREATE EXTENSION IF NOT EXISTS pg_trgm;'
 
-docker compose -f docker-compose.prod.yml --profile with-cloudflare run --rm -T \
+docker compose --project-name who-owns-what-prod -f docker-compose.prod.yml --profile with-cloudflare run --rm -T \
   -v "$PWD/data:/app/data" \
   api \
   python dbtool.py builddb --update
 
-docker compose -f docker-compose.prod.yml --profile with-cloudflare run --rm -T \
+docker compose --project-name who-owns-what-prod -f docker-compose.prod.yml --profile with-cloudflare run --rm -T \
   -v "$PWD/data:/app/data" \
   api \
   python scripts/load_supplemental_data.py --data-dir data/supplemental-20260329
 
-docker compose -f docker-compose.prod.yml --profile with-cloudflare run --rm -T \
+docker compose --project-name who-owns-what-prod -f docker-compose.prod.yml --profile with-cloudflare run --rm -T \
   -v "$PWD/data:/app/data" \
   api \
   python scripts/load_source_expansion.py --data-dir data/supplemental-20260331

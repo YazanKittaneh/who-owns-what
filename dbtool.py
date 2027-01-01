@@ -798,12 +798,8 @@ class ChiDbBuilder:
         The summary SQL reads them, but only scripts/load_supplemental_data.py
         fills them, and that needs this build to have run first.
         """
-        for table, sql_file in [
-            ("chi_tax_sale_annual", "create_tax_sale_tables.sql"),
-            ("chi_recorder_documents", "create_recorder_tables.sql"),
-        ]:
-            if not self.do_tables_exist(table):
-                self.run_sql_file(SQL_DIR / sql_file)
+        for sql_file in ["create_tax_sale_tables.sql", "create_recorder_tables.sql"]:
+            self.run_sql_file(SQL_DIR / sql_file)
 
     def run_sql_file(self, sqlpath: Path) -> None:
         sql = sqlpath.read_text()
@@ -839,18 +835,14 @@ class ChiDbBuilder:
 
 
 def create_missing_tables(conn: DbConnection, specs: Iterable[Any]) -> None:
-    """Run the SQL file of each supplemental table that does not exist yet.
+    """Run the SQL files of these supplemental tables.
 
-    Those files start by dropping their tables, so an existing table is left alone:
-    its rows are replaced only once the new ones have loaded.
+    They only add what is missing; a table that exists keeps its rows.
     """
-    for spec in specs:
+    for sql_file in {spec.sql_create_file: None for spec in specs}:
         with conn:
             with conn.cursor() as cursor:
-                cursor.execute("SELECT to_regclass(%s)", [spec.table])
-                if cursor.fetchone()[0] is None:
-                    print(f"Creating {spec.table}...")
-                    cursor.execute((SQL_DIR / spec.sql_create_file).read_text())
+                cursor.execute((SQL_DIR / sql_file).read_text())
 
 
 def get_dataset_dependencies(for_api: bool) -> List[str]:

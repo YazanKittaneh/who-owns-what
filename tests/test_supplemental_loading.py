@@ -1,5 +1,9 @@
 """A bad supplemental file must never empty a table that already has data."""
 import csv
+import json
+import re
+from dataclasses import replace
+from pathlib import Path
 
 import psycopg2
 import pytest
@@ -10,6 +14,7 @@ from scripts import load_source_expansion, load_supplemental_data
 
 from .nycdb_context import TEST_DB
 
+ROOT = Path(__file__).resolve().parents[1]
 RECORDER = next(
     spec
     for spec in load_supplemental_data.SUPPLEMENTAL_DATASETS
@@ -30,8 +35,9 @@ def loader(request, db, tmp_path):
     conn = TEST_DB.connection()
     ensure_load_audit_table(conn)
 
-    def load(number, extra=""):
-        header = ",".join(f'"{source}"' for source, _, _ in spec.columns)
+    def load(number, extra="", header=None, source_rows=1):
+        names = [source for source, _, _ in spec.columns]
+        header = ",".join(f'"{name}"' for name in (header(names) if header else names))
         row = ",".join(
             number if kind == "numeric" else "1" for _, _, kind in spec.columns
         )
@@ -39,7 +45,8 @@ def loader(request, db, tmp_path):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(header + "\n" + (f"{row}{extra}\n" if number else ""))
         create_missing_tables(conn, [spec])
-        module.load_dataset(conn, tmp_path, spec, "test")
+        listed = replace(spec, source_rows=source_rows)
+        module.load_dataset(conn, tmp_path, listed, "test")
 
     def count():
         with conn.cursor() as cursor:
@@ -62,6 +69,63 @@ def test_a_failed_reload_keeps_the_rows(loader):
         load("1", extra=",1")  # one value too many
     with pytest.raises(csv.Error):
         load('"oops')  # ends inside a quoted value
+    with pytest.raises(ValueError):
+        load("1", source_rows=2)  # ends early, at the end of a row
+    with pytest.raises(ValueError):
+        load("1", header=lambda names: ["other", *names[1:]])
+    with pytest.raises(ValueError):
+        load("1", header=lambda names: [names[1], *names[1:]])
     assert count() == 1
     load("2")
     assert count() == 1
+
+
+def test_creating_a_missing_table_keeps_the_rows_of_the_others(db):
+    conn = TEST_DB.connection()
+    specs = [
+        *load_supplemental_data.SUPPLEMENTAL_DATASETS,
+        *load_source_expansion.EXPANSION_DATASETS,
+    ]
+    create_missing_tables(conn, specs)
+    for missing in specs:
+        with conn, conn.cursor() as cursor:
+            for spec in specs:
+                cursor.execute(f"TRUNCATE {spec.table}")
+                cursor.execute(f"INSERT INTO {spec.table} DEFAULT VALUES")
+            cursor.execute(f"DROP TABLE {missing.table} CASCADE")
+        create_missing_tables(conn, [missing])
+        with conn.cursor() as cursor:
+            for spec in specs:
+                cursor.execute(f"SELECT count(*) FROM {spec.table}")
+                assert cursor.fetchone()[0] == (spec is not missing), spec.table
+    conn.close()
+
+
+def test_damaged_woodstock_notes_keep_the_rows(db, tmp_path):
+    conn = TEST_DB.connection()
+    ensure_load_audit_table(conn)
+    path = tmp_path / "normalized" / "woodstock_metadata.json"
+    path.parent.mkdir()
+    row = dict.fromkeys(["filename", "year", "sheet_name", "sheet_range"], "x")
+    good = row | {"row_count": "1", "column_count": "1"}
+
+    def load(text):
+        path.write_text(text)
+        load_source_expansion.load_woodstock_metadata(conn, tmp_path, "test")
+
+    load(json.dumps([good]))
+    for bad in ('[{"filename"', "[]", json.dumps([good, {"filename": "x"}])):
+        with pytest.raises((ValueError, KeyError)):
+            load(bad)
+        with conn, conn.cursor() as cursor:
+            cursor.execute("SELECT count(*) FROM woodstock_mortgage_metadata")
+            assert cursor.fetchone()[0] == 1
+    conn.close()
+
+
+def test_every_listed_row_count_matches_the_notes_beside_the_files():
+    notes = (ROOT / "data" / "supplemental-20260329" / "README.md").read_text()
+    for spec in load_supplemental_data.SUPPLEMENTAL_DATASETS:
+        about = notes.split(f"`{spec.csv_relpath}`", 1)[1]
+        listed = re.search(r"rows at download time: `(\d+)`", about)
+        assert listed and int(listed[1]) == spec.source_rows, spec.name
