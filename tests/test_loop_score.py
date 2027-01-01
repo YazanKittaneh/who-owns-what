@@ -208,6 +208,6 @@ def test_the_loop_stays_stopped_when_git_fails(master, tmp_path, monkeypatch, br
 
 def test_a_running_mode_comes_with_an_agreed_charter():
     mode = (LOOP / "mode").read_text().strip()
-    lines = (LOOP / "CHARTER.md").read_text().splitlines()
+    lines = (LOOP / "CHARTER.md").read_bytes().decode().split("\n")
     status = [line for line in lines if "status" in line.lower()]
     assert mode == "stopped" or status == ["**Status:** agreed"]

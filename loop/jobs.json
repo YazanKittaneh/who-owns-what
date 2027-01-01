@@ -159,6 +159,7 @@
       "pytest:tests.test_fetch_business_licenses::test_without_a_clear_count_nothing_changes[none]",
       "pytest:tests.test_fetch_business_licenses::test_without_a_clear_count_nothing_changes[zero]",
       "pytest:tests.test_fetch_business_licenses::test_without_a_clear_count_nothing_changes[gap]",
+      "pytest:tests.test_fetch_business_licenses::test_without_a_clear_count_nothing_changes[return]",
       "pytest:tests.test_fetch_business_licenses::test_without_a_clear_count_nothing_changes[two]",
       "pytest:tests.test_fetch_business_licenses::test_without_a_clear_count_nothing_changes[page]",
       "pytest:tests.test_fetch_business_licenses::test_a_failed_download_keeps_the_old_file"
