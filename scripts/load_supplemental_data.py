@@ -222,7 +222,7 @@ def load_dataset(
 
     try:
         with csv_path.open("r", newline="", encoding="utf-8", errors="replace") as src:
-            reader = csv.DictReader(src)
+            reader = csv.DictReader(src, strict=True)
             row_count = 0
             with tempfile.NamedTemporaryFile(
                 mode="w+", newline="", encoding="utf-8"
@@ -231,6 +231,11 @@ def load_dataset(
                 writer.writeheader()
                 for row in reader:
                     row_count += 1
+                    if None in row or None in row.values():
+                        raise ValueError(
+                            f"{csv_path} line {reader.line_num} has the wrong number"
+                            f" of columns; keeping {spec.table}."
+                        )
                     writer.writerow(
                         {
                             dest: (row.get(source, "") or "").strip()

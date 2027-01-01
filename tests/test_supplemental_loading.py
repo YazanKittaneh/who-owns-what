@@ -1,4 +1,6 @@
 """A bad supplemental file must never empty a table that already has data."""
+import csv
+
 import psycopg2
 import pytest
 
@@ -28,14 +30,14 @@ def loader(request, db, tmp_path):
     conn = TEST_DB.connection()
     ensure_load_audit_table(conn)
 
-    def load(number):
+    def load(number, extra=""):
         header = ",".join(f'"{source}"' for source, _, _ in spec.columns)
         row = ",".join(
             number if kind == "numeric" else "1" for _, _, kind in spec.columns
         )
         path = tmp_path / spec.csv_relpath
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(header + "\n" + (f"{row}\n" if number else ""))
+        path.write_text(header + "\n" + (f"{row}{extra}\n" if number else ""))
         create_missing_tables(conn, [spec])
         module.load_dataset(conn, tmp_path, spec, "test")
 
@@ -56,6 +58,10 @@ def test_a_failed_reload_keeps_the_rows(loader):
         load("not a number")
     with pytest.raises(ValueError):
         load("")  # a header and nothing else
+    with pytest.raises(ValueError):
+        load("1", extra=",1")  # one value too many
+    with pytest.raises(csv.Error):
+        load("1", extra='"oops')  # ends inside a quoted value
     assert count() == 1
     load("2")
     assert count() == 1
