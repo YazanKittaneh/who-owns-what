@@ -170,6 +170,8 @@ def test_the_loop_works_when_master_says_so(master, mode):
         {"status": "proposed"},
         {"status": "agreed in principle, pending approval"},
         {"status": "agreed\n**Status:** proposed"},
+        {"status": "agreed\n **Status:** proposed"},
+        {"status": "agreed\n- status: not yet"},
     ],
 )
 def test_the_loop_stays_stopped_unless_master_says_otherwise(master, said):
@@ -207,5 +209,5 @@ def test_the_loop_stays_stopped_when_git_fails(master, tmp_path, monkeypatch, br
 def test_a_running_mode_comes_with_an_agreed_charter():
     mode = (LOOP / "mode").read_text().strip()
     lines = (LOOP / "CHARTER.md").read_text().splitlines()
-    status = [line for line in lines if line.startswith("**Status:")]
+    status = [line for line in lines if "status" in line.lower()]
     assert mode == "stopped" or status == ["**Status:** agreed"]

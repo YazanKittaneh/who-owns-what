@@ -9,7 +9,8 @@ here=$(git rev-parse HEAD) || stopped
 master=$(git rev-parse FETCH_HEAD) || stopped
 changes=$(git status --porcelain -- loop) || stopped
 [ "$here" = "$master" ] && [ -z "$changes" ] || stopped
-[ "$(grep '^\*\*Status:' loop/CHARTER.md)" = '**Status:** agreed' ] || stopped
+# The only line that speaks of a status, however it is written.
+[ "$(grep -i 'status' loop/CHARTER.md)" = '**Status:** agreed' ] || stopped
 case "$(cat loop/mode 2>/dev/null)" in
 nightly | continuous) echo work ;;
 *) stopped ;;

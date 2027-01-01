@@ -153,6 +153,8 @@
       "pytest:tests.test_fetch_business_licenses::test_the_file_arrives_with_its_count",
       "pytest:tests.test_fetch_business_licenses::test_without_a_clear_count_nothing_changes[broken]",
       "pytest:tests.test_fetch_business_licenses::test_without_a_clear_count_nothing_changes[refused]",
+      "pytest:tests.test_fetch_business_licenses::test_without_a_clear_count_nothing_changes[open]",
+      "pytest:tests.test_fetch_business_licenses::test_without_a_clear_count_nothing_changes[heading]",
       "pytest:tests.test_fetch_business_licenses::test_without_a_clear_count_nothing_changes[empty]",
       "pytest:tests.test_fetch_business_licenses::test_without_a_clear_count_nothing_changes[none]",
       "pytest:tests.test_fetch_business_licenses::test_without_a_clear_count_nothing_changes[zero]",
