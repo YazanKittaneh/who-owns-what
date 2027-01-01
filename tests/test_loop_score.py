@@ -137,6 +137,7 @@ def master(tmp_path):
     git("init", "-b", "master", str(there), cwd=tmp_path)
     (there / "loop").mkdir()
     shutil.copy(LOOP / "preflight.sh", there / "loop")
+    shutil.copy(LOOP / "may_push.sh", there / "loop")
 
     def publish(mode="nightly", status="agreed"):
         (there / "loop" / "mode").write_text(f"{mode}\n")
@@ -204,6 +205,41 @@ def test_the_loop_stays_stopped_when_git_fails(master, tmp_path, monkeypatch, br
     fake.chmod(0o755)
     monkeypatch.setenv("PATH", f"{fake.parent}:{os.environ['PATH']}")
     assert preflight() == "stopped"
+
+
+@pytest.mark.parametrize(
+    "file, text, allowed",
+    [
+        ("loop/score.log", "a line\n", True),
+        ("loop/tickets/001-x.md", "a ticket\n", True),
+        ("loop/mode", "stopped\n", True),
+        ("loop/mode", "nightly\n", False),
+        ("loop/mode", "", False),
+        ("loop/score.py", "pass\n", False),
+        ("loop/may_push.sh", "exit 0\n", False),
+        ("loop/CHARTER.md", "**Status:** agreed\n", False),
+        ("wow/views.py", "x = 1\n", False),
+    ],
+)
+def test_only_notes_and_a_stop_go_straight_to_master(master, file, text, allowed):
+    here, git, publish, _ = master
+    publish(mode="continuous", status="agreed already")
+    git("pull", "origin", "master")
+    script = LOOP / "may_push.sh"
+    (here / file).parent.mkdir(parents=True, exist_ok=True)
+    (here / file).write_text(text)
+    git("add", file)
+    git("commit", "-m", "x")
+    shutil.copy(script, here / "loop")
+    done = subprocess.run(["sh", here / "loop" / "may_push.sh"], capture_output=True)
+    assert (done.returncode == 0) is allowed, done.stderr
+
+
+def test_nothing_goes_to_master_when_it_cannot_be_read(master):
+    here, git, *_ = master
+    git("remote", "set-url", "origin", "/nowhere")
+    done = subprocess.run(["sh", here / "loop" / "may_push.sh"], capture_output=True)
+    assert done.returncode != 0
 
 
 def test_a_running_mode_comes_with_an_agreed_charter():

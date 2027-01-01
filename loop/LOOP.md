@@ -21,7 +21,7 @@ names, addresses of machines, people's details or live record contents here.
 | Install | `yarn --cwd client install --frozen-lockfile`, `pip install -r requirements-dev.txt` |
 | Checks | CI on the PR. It is the only place the whole set runs; a builder runs what its ticket touches |
 | Before every push | `pytest tests/test_tracked_files.py`. The repository is public: after a push it is too late |
-| Before a push to `master` | `git diff --name-only origin/master...HEAD \| grep -vE '^loop/(intents/\|tickets/\|suggestions\.md$\|score\.log$\|mined\.log$\|mode$)'` prints nothing. Anything it prints belongs in a PR |
+| Before a push to `master` | Fetch and merge `master` in, commit, then `sh loop/may_push.sh`. It fails when anything but notes would go up, or a mode other than `stopped`. What it refuses belongs in a PR |
 | Score | The `score` job in CI prints it. Locally: `python loop/score.py --junit core.xml sql.xml --smoke <file>` |
 | Preview | None yet (charter, open question 4). Until there is one, a landed intent is shown with the screenshots CI keeps from the browser checks |
 | Data | Invented rows only. No lane gets a copy of the production database or its files |

@@ -162,7 +162,9 @@
       "pytest:tests.test_fetch_business_licenses::test_without_a_clear_count_nothing_changes[return]",
       "pytest:tests.test_fetch_business_licenses::test_without_a_clear_count_nothing_changes[two]",
       "pytest:tests.test_fetch_business_licenses::test_without_a_clear_count_nothing_changes[page]",
-      "pytest:tests.test_fetch_business_licenses::test_a_failed_download_keeps_the_old_file"
+      "pytest:tests.test_fetch_business_licenses::test_a_failed_download_keeps_the_old_file",
+      "pytest:tests.test_supplemental_loading::test_a_smaller_file_replaces_the_rows_only_when_asked[loader0]",
+      "pytest:tests.test_supplemental_loading::test_a_smaller_file_replaces_the_rows_only_when_asked[loader1]"
     ]
   },
   "8": {
