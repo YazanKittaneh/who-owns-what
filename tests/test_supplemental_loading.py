@@ -98,6 +98,10 @@ def test_the_count_that_came_with_a_download_is_the_one_that_counts(tmp_path):
     path.with_suffix(".rows").write_text("4\n")
     with pytest.raises(ValueError):
         rows()
+    path.with_suffix(".rows").write_text("1\n")  # a wrong answer
+    spec = replace(spec, source_rows=4)
+    with pytest.raises(ValueError):
+        rows()
 
 
 def test_a_file_asked_for_by_name_is_never_skipped(db, tmp_path, monkeypatch):

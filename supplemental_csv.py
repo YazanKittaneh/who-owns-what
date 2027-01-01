@@ -21,7 +21,8 @@ class CsvDataset:
     columns: list[tuple[str, str, str]]  # (name in the file, name in the table, type)
     # Rows the source listed when the file was downloaded (data/*/README.md). Fewer
     # means the download stopped early. A newer download brings its own count, in a
-    # .rows file beside it. WOW_ALLOW_SHRINK=1 loads a smaller file anyway.
+    # .rows file beside it, which can only raise the bar: a wrong, small answer does
+    # not let a cut-off file in. WOW_ALLOW_SHRINK=1 loads a smaller file anyway.
     source_rows: int = 1
 
 
@@ -53,7 +54,9 @@ def checked_copy(data_dir: Path, spec: CsvDataset) -> Iterator[tuple[IO[str], in
                 )
             writer.writerow(row[name].strip() for name, _, _ in spec.columns)
         count = csv_path.with_suffix(".rows")
-        listed = int(count.read_text()) if count.exists() else spec.source_rows
+        listed = spec.source_rows
+        if count.exists():
+            listed = max(listed, int(count.read_text()))
         shrink = os.environ.get("WOW_ALLOW_SHRINK") == "1"
         if rows < (1 if shrink else listed):
             raise ValueError(f"{csv_path} has {rows} rows; the source listed {listed}.")

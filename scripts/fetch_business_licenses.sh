@@ -14,7 +14,8 @@ CITY=https://data.cityofchicago.org
 # The whole answer must be "count" and "<number>", each on its own line. A failed
 # request stops the script here.
 answer=$(curl -fsS -m 120 "$CITY/resource/r5kz-chrr.csv?\$select=count(*)")
-rows=$(printf '%s\n' "$answer" | tr -d '\r' | awk '
+rows=$(printf '%s\n' "$answer" | awk '
+    { sub(/\r$/, "") }
     NR == 1 { heading = $0 }
     NR == 2 && /^"[1-9][0-9]*"$/ { rows = substr($0, 2, length($0) - 2) }
     END { if (NR == 2 && heading == "\"count\"") print rows }')
