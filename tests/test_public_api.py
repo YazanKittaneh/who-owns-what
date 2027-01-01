@@ -192,6 +192,7 @@ def test_empty_database_is_live_but_has_missing_data(api_uses_test_db):
         ("TRUNCATE chi_311", "chi_311"),
         ("TRUNCATE chi_owners", "chi_owners"),
         ("DROP TABLE wow_tax_sale_summary", "get_assoc_addrs_from_pin"),
+        ("ALTER TABLE wow_building_history RENAME building TO old", "timeline"),
     ],
 )
 def test_data_health_notices_empty_feeds_and_broken_queries(

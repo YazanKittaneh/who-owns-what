@@ -39,7 +39,7 @@ Active derived tables and functions:
 - `wow_parcels`
 - `wow_portfolios`
 - `wow_indicators`
-- `wow_indicatorhistory_monthly`
+- `wow_building_history`
 - `wow_tax_sale_summary`
 - `wow_recorder_summary`
 - `wow_business_linkage_matches`
@@ -117,7 +117,7 @@ Active derived tables and functions:
 
 - Add normalized owner and address layers instead of relying on `mail_address_name` grouping alone.
 - Add derived tables for owner history, entity resolution, nearby-owner search, and prospecting outputs.
-- Mark stale SQL artifacts such as `sql/create_ihs_integration.sql` and `sql/create_ihs_views.sql` as experimental or replace them with runtime-aligned objects.
+- Mark stale SQL artifacts such as `sql/create_ihs_views.sql` as experimental or replace them with runtime-aligned objects.
 
 ### API
 

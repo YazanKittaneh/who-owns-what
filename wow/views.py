@@ -905,7 +905,7 @@ REQUIRED_TABLES = [
     "wow_parcels",
     "wow_portfolios",
     "wow_indicators",
-    "wow_indicatorhistory_monthly",
+    "wow_building_history",
 ]
 PROPERTY_PAGE_FUNCTIONS = ["get_assoc_addrs_from_pin", "get_agg_info_from_pin"]
 
@@ -938,6 +938,15 @@ def data_health_check(request):
                         logger.exception("Property query %s failed", function)
                         rollback_wow_connection()
                         missing.append(function)
+                try:
+                    cursor.execute(
+                        (SQL_DIR / "address_indicatorhistory_chi.sql").read_text(),
+                        {"pin": pin},
+                    )
+                except Exception:
+                    logger.exception("The timeline query failed")
+                    rollback_wow_connection()
+                    missing.append("timeline")
 
             cursor.execute("SELECT to_regclass('data_load_audit') IS NOT NULL")
             if cursor.fetchone()[0]:

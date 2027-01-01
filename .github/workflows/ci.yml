@@ -89,6 +89,34 @@ jobs:
           DATABASE_URL: postgres://wow:wow@127.0.0.1:5432/wow
           TEST_DATABASE_URL: postgres://wow:wow@127.0.0.1:5432/wow_test
 
+  # Production builds these two images only after a merge to master. Building them
+  # here first means a broken image blocks the release instead of the live site.
+  images:
+    if: github.base_ref == 'master' || github.base_ref == 'main'
+    runs-on: wow-ci
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6.0.2
+
+      - name: Build the production images
+        run: |
+          docker build --pull -f Dockerfile.prod -t wow-api:check .
+          docker build --pull -f client/Dockerfile.prod --build-arg BUILD_GIT_SHA=$GITHUB_SHA -t wow-frontend:check .
+
+      - name: Check that they contain a working app
+        run: |
+          docker run --rm wow-frontend:check sh -c 'grep -Eq "/static/js/main\.[^\"]+\.js" /usr/share/nginx/html/index.html && nginx -t'
+          docker run --rm -e SECRET_KEY=check -e ALERTS_API_TOKEN=a -e SIGNATURE_API_TOKEN=b -e DATABASE_URL=postgres://x:x@127.0.0.1/x wow-api:check python manage.py check
+
+      - name: Remove them
+        if: always()
+        run: |
+          docker image rm -f wow-api:check wow-frontend:check || true
+          docker builder prune -af > /dev/null
+
   frontend:
     runs-on: wow-ci
     timeout-minutes: 30

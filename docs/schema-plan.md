@@ -27,7 +27,7 @@ Last validated: 2026-04-09
 - `wow_parcels`
 - `wow_portfolios`
 - `wow_indicators`
-- `wow_indicatorhistory_monthly`
+- `wow_building_history`
 - `wow_tax_sale_summary`
 - `wow_recorder_summary`
 - `wow_business_linkage_matches`

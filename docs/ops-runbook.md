@@ -48,13 +48,18 @@ python scripts/fetch_chi_data.py --datasets chi_owners --chi-owners-years all --
 
 The fetcher warns when you request `all` years or large bounded ranges. Prefer bounded ranges first and use `--resume` for interrupted backfills.
 
-### 2. Rebuild core DB objects
+### 2. Load everything into production
+
+Run on the production host, after the release that contains the script:
 
 ```bash
-docker compose -f docker-compose.prod.yml --profile with-cloudflare run --rm -T \
-  -v "$PWD/data:/app/data" \
-  api python dbtool.py builddb --update
+sh scripts/load_prod_data.sh --first-load /root/who-owns-what/data  # an empty database
+sh scripts/load_prod_data.sh /root/who-owns-what/data               # later refreshes
 ```
+
+It fills the database that the running `who-owns-what-prod` API uses, then checks
+`/api/health/data/`. Set `WOW_PROJECT` to use it on another stack. Sections 3 and
+4 are only for loading one package by itself; both empty their tables first.
 
 A missing, empty or cut-off CSV leaves the existing table alone. So does one with
 less than a third of the current rows; set `WOW_ALLOW_SHRINK=1` if that is intended.
@@ -64,7 +69,7 @@ This rebuilds the objects defined by `who-owns-what.yml`, including:
 - `wow_parcels`
 - `wow_portfolios`
 - `wow_indicators`
-- `wow_indicatorhistory_monthly`
+- `wow_building_history`
 - SQL functions used by the address APIs
 
 ### 3. Load supplemental package

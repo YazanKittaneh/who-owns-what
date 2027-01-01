@@ -163,16 +163,11 @@ class TestBuildingCounts:
             "address_indicatorhistory_chi_with_ihs.sql",
         ],
     )
-    @pytest.mark.parametrize("built_before_building_key", [False, True])
-    def test_portfolio_timeline_counts_each_building_once(
-        self, sql_file, built_before_building_key
-    ):
+    def test_portfolio_timeline_counts_each_building_once(self, sql_file):
         sql = (ROOT / "wow" / "sql" / sql_file).read_text()
         with self.db.connect() as conn:
             with conn.cursor() as cur:
                 cur.execute((ROOT / "sql" / "create_ihs_tables.sql").read_text())
-                if built_before_building_key:
-                    cur.execute("ALTER TABLE wow_parcels DROP COLUMN building_key")
                 cur.execute(sql, {"pin": HOUSE_PIN})
                 names = [column.name for column in cur.description]
                 months = [dict(zip(names, row)) for row in cur.fetchall()]
@@ -180,43 +175,67 @@ class TestBuildingCounts:
 
         march = next(m for m in months if m["month"] == "2024-03")
         assert march["permits_total"] == 2
-        if built_before_building_key:
-            assert march["violations_total"] > 0  # still answers until a rebuild
-        else:
-            assert march["violations_total"] == 3
-            assert march["violations_open"] == 2
-            assert march["service_requests_total"] == 1
+        assert march["violations_total"] == 3
+        assert march["violations_open"] == 2
+        assert march["service_requests_total"] == 1
+
+    def test_timeline_uses_the_building_recorded_for_each_parcel(self):
+        sql = (ROOT / "wow" / "sql" / "address_indicatorhistory_chi.sql").read_text()
+        with self.db.connect() as conn:
+            with conn.cursor() as cur:
+                # Not guessed from the PIN: this parcel no longer names its building.
+                cur.execute(
+                    "UPDATE wow_parcels SET pin10 = '' WHERE pin = %s", [HOUSE_PIN]
+                )
+                cur.execute(sql, {"pin": HOUSE_PIN})
+                march = next(row for row in cur.fetchall() if row[0] == "2024-03")
+            conn.rollback()
+        assert march[1] == 1  # only the condo's permit is left
 
     def test_history_agrees_with_the_totals(self):
         rows = self.query(
             """
             SELECT i.pin
             FROM wow_indicators AS i
+            JOIN wow_parcels AS p USING (pin)
+            LEFT JOIN (
+                SELECT building, sum(permits_total) AS permits
+                FROM wow_building_history
+                GROUP BY building
+            ) AS permit ON permit.building = 'permit:' || p.pin10
             LEFT JOIN (
                 SELECT
-                    pin,
-                    sum(permits_total) AS permits,
+                    building,
                     sum(violations_total) AS violations,
                     sum(violations_open) AS violations_open,
                     sum(service_requests_total) AS requests
-                FROM wow_indicatorhistory_monthly
-                GROUP BY pin
-            ) AS h USING (pin)
-            WHERE i.pin <> '99999999990000' AND (
-                i.violations_open <> h.violations_open
-                OR i.requests_311_total <> h.requests
-                OR i.permits_total <> h.permits
+                FROM wow_building_history
+                GROUP BY building
+            ) AS address ON address.building = 'address:' || p.building_key
+            WHERE i.pin <> %s AND (
+                i.permits_total <> coalesce(permit.permits, 0)
+                OR i.violations_open <> coalesce(address.violations_open, 0)
+                OR i.requests_311_total <> coalesce(address.requests, 0)
                 -- V5's newest copy has no date, so only the total includes it.
-                OR i.violations_total <> h.violations + (i.pin = %s)::int
+                OR i.violations_total
+                    <> coalesce(address.violations, 0) + (i.pin = %s)::int
             )
             """,
+            ODD_DATE_PIN,
             PULASKI_PIN,
         )
         assert rows == []
 
+    def test_history_keeps_one_row_per_building_and_month(self):
+        rows = self.query(
+            "SELECT * FROM wow_building_history WHERE building = 'address:100 N SAMPLE ST'"
+        )
+        assert len(rows) == 1  # not one for each of the 20 units
+
     def test_a_malformed_date_is_left_out_of_the_history(self):
         rows = self.query(
-            "SELECT * FROM wow_indicatorhistory_monthly WHERE pin = %s", ODD_DATE_PIN
+            "SELECT * FROM wow_building_history WHERE building = %s",
+            f"permit:{ODD_DATE_PIN[:10]}",
         )
         assert rows == []
         [row] = self.query("SELECT * FROM wow_indicators WHERE pin = %s", ODD_DATE_PIN)
