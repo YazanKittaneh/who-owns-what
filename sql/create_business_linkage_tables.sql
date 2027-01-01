@@ -1,9 +1,5 @@
 DROP TABLE IF EXISTS chi_business_owners;
 DROP TABLE IF EXISTS chi_business_licenses;
-DROP TABLE IF EXISTS il_sos_corporations_master;
-DROP TABLE IF EXISTS il_sos_corporations_agents;
-DROP TABLE IF EXISTS il_sos_llc_master;
-DROP TABLE IF EXISTS il_sos_llc_agents;
 
 CREATE TABLE chi_business_owners (
     account_number text,
@@ -58,19 +54,19 @@ CREATE TABLE chi_business_licenses (
 
 -- Placeholder tables for the official Illinois SOS bulk files.
 -- Keep these definitions loose until the ZIP contents are pulled and profiled.
-CREATE TABLE il_sos_corporations_master (
+CREATE TABLE IF NOT EXISTS il_sos_corporations_master (
     raw_record jsonb
 );
 
-CREATE TABLE il_sos_corporations_agents (
+CREATE TABLE IF NOT EXISTS il_sos_corporations_agents (
     raw_record jsonb
 );
 
-CREATE TABLE il_sos_llc_master (
+CREATE TABLE IF NOT EXISTS il_sos_llc_master (
     raw_record jsonb
 );
 
-CREATE TABLE il_sos_llc_agents (
+CREATE TABLE IF NOT EXISTS il_sos_llc_agents (
     raw_record jsonb
 );
 

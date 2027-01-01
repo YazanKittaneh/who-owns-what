@@ -9,8 +9,8 @@
 # in only once its file has loaded completely (see dbtool.py).
 #
 # --first-load also loads tax sales, recorder documents, business links and
-# neighborhood indicators. Those loaders empty their tables before filling them,
-# so use it on an empty database, not for the weekly refresh.
+# neighborhood indicators. It is safe to repeat; the weekly refresh does not need
+# it, because those files do not change.
 #
 # Does not run the owner-contact loaders or import PropStream records. Those stay
 # a separate, deliberate step.
@@ -27,6 +27,7 @@ SUPPLEMENTAL=supplemental-20260329
 EXPANSION=supplemental-20260331
 CORE="chi_parcels.csv chi_owners.csv chi_permits.csv chi_violations.csv chi_311.csv
     chi_geographies.csv"
+OPTIONAL=chi_foreclosed_rental_properties.csv # loaded when it is there
 EXTRA="$SUPPLEMENTAL/tax/treasurer_annual_tax_sale.csv
     $SUPPLEMENTAL/tax/treasurer_scavenger_tax_sale.csv
     $SUPPLEMENTAL/recorder/recorder_foreclosures_mortgages_quitclaim_2013_2015.csv
@@ -55,8 +56,10 @@ ENV_FILE=$(mktemp)
 trap 'rm -f "$ENV_FILE"' EXIT
 trap 'exit 1' HUP INT TERM
 chmod 600 "$ENV_FILE"
-docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$API" | grep '^DATABASE_URL=' > "$ENV_FILE" ||
+settings=$(docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$API")
+printf '%s\n' "$settings" | grep '^DATABASE_URL=' > "$ENV_FILE" ||
     fail "the running API has no DATABASE_URL"
+settings=
 echo "WOW_ALLOW_SHRINK=${WOW_ALLOW_SHRINK:-}" >> "$ENV_FILE"
 
 # Plain `docker run`, not `docker compose run api`: that service is limited to 1 GB,
@@ -66,8 +69,27 @@ run() {
         -v "$DATA_DIR:/app/data:ro" "$IMAGE" "$@"
 }
 
+# The site and the loader read the address with different code. Compare where each
+# one actually ends up before anything is written.
+# shellcheck disable=SC2016
+WHERE='SELECT current_database(), inet_server_addr(), inet_server_port(), extract(epoch FROM pg_postmaster_start_time())::bigint'
+site=$(docker exec -e WHERE="$WHERE" "$API" python manage.py shell -c '
+import os
+from django.db import connections
+with connections["wow"].cursor() as cursor:
+    cursor.execute(os.environ["WHERE"])
+    print("at", *cursor.fetchone())' | grep '^at ') || fail "the running API cannot reach its database"
+loader=$(docker run --rm --network "$NETWORK" --env-file "$ENV_FILE" -e WHERE="$WHERE" "$IMAGE" python -c '
+import os
+from dbtool import DbContext
+with DbContext.from_url(os.environ["DATABASE_URL"]).connection().cursor() as cursor:
+    cursor.execute(os.environ["WHERE"])
+    print("at", *cursor.fetchone())' | grep '^at ') || fail "the loader cannot reach the database"
+[ "$site" = "$loader" ] || fail "the site and the loader would use different databases"
+
 files=$CORE
 [ "$FIRST_LOAD" = no ] || files="$CORE $EXTRA"
+[ ! -e "$DATA_DIR/$OPTIONAL" ] || files="$files $OPTIONAL"
 # Read as the loader will: same user, same mount. $1 and $file belong to that shell.
 # shellcheck disable=SC2016,SC2086
 run sh -c 'for file; do
@@ -101,6 +123,6 @@ else
 fi
 
 say "checking that the site has data to serve"
-docker exec "$API" curl -fsS http://127.0.0.1:8000/api/health/data/
+docker exec "$(container api)" curl -fsS http://127.0.0.1:8000/api/health/data/
 echo
 say "done"

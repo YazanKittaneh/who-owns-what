@@ -8,7 +8,7 @@ import tempfile
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import IO, Iterator, Any, Dict, List, Tuple, Literal
+from typing import IO, Iterable, Iterator, Any, Dict, List, Tuple, Literal
 from urllib.parse import urlparse
 
 from csv_limits import set_max_csv_field_size_limit
@@ -836,6 +836,21 @@ class ChiDbBuilder:
         for sqlpath in get_sqlfile_paths("post"):
             print(f"Running {sqlpath.name}...")
             self.run_sql_file(sqlpath)
+
+
+def create_missing_tables(conn: DbConnection, specs: Iterable[Any]) -> None:
+    """Run the SQL file of each supplemental table that does not exist yet.
+
+    Those files start by dropping their tables, so an existing table is left alone:
+    its rows are replaced only once the new ones have loaded.
+    """
+    for spec in specs:
+        with conn:
+            with conn.cursor() as cursor:
+                cursor.execute("SELECT to_regclass(%s)", [spec.table])
+                if cursor.fetchone()[0] is None:
+                    print(f"Creating {spec.table}...")
+                    cursor.execute((SQL_DIR / spec.sql_create_file).read_text())
 
 
 def get_dataset_dependencies(for_api: bool) -> List[str]:

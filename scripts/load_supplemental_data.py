@@ -12,7 +12,7 @@ if str(ROOT_DIR) not in sys.path:
     sys.path.insert(0, str(ROOT_DIR))
 
 from csv_limits import set_max_csv_field_size_limit
-from dbtool import DbContext
+from dbtool import DbContext, create_missing_tables
 from load_audit import build_run_id, ensure_load_audit_table, record_load_audit
 
 
@@ -238,6 +238,8 @@ def load_dataset(
                         }
                     )
                 filtered.seek(0)
+                if row_count == 0:
+                    raise ValueError(f"{csv_path} has no rows; keeping {spec.table}.")
                 with conn:
                     with conn.cursor() as cursor:
                         cursor.execute(f"TRUNCATE {spec.table}")
@@ -283,16 +285,8 @@ def main() -> None:
     run_id = build_run_id("supplemental")
     ensure_load_audit_table(conn)
 
-    create_files = []
-    for spec in SUPPLEMENTAL_DATASETS:
-        if spec.sql_create_file not in create_files:
-            create_files.append(spec.sql_create_file)
-
     if not args.summaries_only:
-        for sql_name in create_files:
-            print(f"Running {sql_name}...")
-            run_sql_file(conn, sql_dir / sql_name)
-
+        create_missing_tables(conn, SUPPLEMENTAL_DATASETS)
         for spec in SUPPLEMENTAL_DATASETS:
             load_dataset(conn, data_dir, spec, run_id)
 
