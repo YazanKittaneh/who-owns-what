@@ -140,6 +140,13 @@ curl -H "Authorization: Token $ADMIN_API_TOKEN" http://127.0.0.1:8000/api/admin/
 - Cross-check staged files in `data/` and `data/supplemental-*` with the refresh run you just executed.
 - For IHS, verify that `wow/sql/address_indicatorhistory_chi_with_ihs.sql` is still the active Chicago timeline path.
 
+## How To Roll Back A Release
+
+Revert the merge on `master` and let the deploy run. Do not just start the previous
+image: the compose file gives the API settings that only the matching code knows.
+Data loaded since then stays, but a timeline from before `wow_building_history`
+stays empty until its own tables are rebuilt.
+
 ## Recovery Steps
 
 ### Core build fails during `builddb`

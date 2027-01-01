@@ -87,6 +87,17 @@ with DbContext.from_url(os.environ["DATABASE_URL"]).connection().cursor() as cur
     print("at", *cursor.fetchone())' | grep '^at ') || fail "the loader cannot reach the database"
 [ "$site" = "$loader" ] || fail "the site and the loader would use different databases"
 
+# A refresh updates summaries of tables that only the first load creates.
+if [ "$FIRST_LOAD" = no ]; then
+    docker run --rm --network "$NETWORK" --env-file "$ENV_FILE" "$IMAGE" python -c '
+import os, sys
+from dbtool import DbContext
+with DbContext.from_url(os.environ["DATABASE_URL"]).connection().cursor() as cursor:
+    cursor.execute("SELECT to_regclass(%s)", ["chi_business_licenses"])
+    sys.exit(cursor.fetchone()[0] is None)' ||
+        fail "this database has never had its first load; use --first-load"
+fi
+
 files=$CORE
 [ "$FIRST_LOAD" = no ] || files="$CORE $EXTRA"
 [ ! -e "$DATA_DIR/$OPTIONAL" ] || files="$files $OPTIONAL"
