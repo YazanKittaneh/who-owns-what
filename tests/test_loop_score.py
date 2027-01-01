@@ -63,6 +63,32 @@ def test_failed_skipped_removed_or_renamed_cases_fail_the_job(score, broken):
     assert result.returncode == 1
 
 
+def test_the_same_case_in_two_files_counts_as_its_worst_result(score, tmp_path):
+    score()
+    failed = CASE.format(name="a", outcome="<failure/>")
+    (tmp_path / "other.xml").write_text(f"<testsuites>{failed}</testsuites>")
+    for order in (["other.xml", "core.xml"], ["core.xml", "other.xml"]):
+        command = [
+            sys.executable,
+            "score.py",
+            "--junit",
+            *order,
+            "--smoke",
+            "smoke.txt",
+        ]
+        result = subprocess.run(command, cwd=tmp_path, capture_output=True, text=True)
+        assert "FAIL   1. Held" in result.stdout
+
+
+def test_a_missing_results_file_fails_even_when_every_job_passes(score, tmp_path):
+    score()
+    command = [sys.executable, "score.py", "--junit", "core.xml", "gone.xml"]
+    command += ["--smoke", "smoke.txt"]
+    result = subprocess.run(command, cwd=tmp_path, capture_output=True, text=True)
+    assert "pass   1. Held" in result.stdout
+    assert result.returncode == 1
+
+
 def test_a_job_that_starts_passing_must_be_marked(score):
     result = score(smoke="ok    owner page\nok    new page\n")
     assert 'set "held"' in result.stdout

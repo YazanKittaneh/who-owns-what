@@ -6,7 +6,7 @@
 Catches: a case that failed, was skipped, or was deleted or renamed (jobs.json
 says which cases there must be, and how many); results that were never written;
 a held job that stopped passing; and a job that passes but is not marked held.
-The last two make this exit 1.
+The last three make this exit 1.
 Does not catch: a case whose assertions were weakened. Review does.
 """
 import argparse
@@ -65,15 +65,16 @@ def main() -> int:
     args = parser.parse_args()
 
     results: Results = {}
+    problems: list[str] = []
     for paths, read in ((args.junit, read_junit), (args.smoke, read_smoke)):
         for path in paths:
-            if path.is_file():
-                results.update(read(path))
-            else:
-                print(f"No results in {path}: that check did not get far enough.")
-
+            if not path.is_file():
+                problems.append(f"No results in {path}: that check did not finish.")
+                continue
+            for name, ok in read(path).items():
+                results[name] = results.get(name, True) and ok
     jobs = json.loads((Path(__file__).parent / "jobs.json").read_text())
-    passed, problems = 0, []
+    passed = 0
     for number, job in jobs.items():
         reasons = [r for c in job["cases"] if (r := why_failing(results, *c))]
         passed += not reasons

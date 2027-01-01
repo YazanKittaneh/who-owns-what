@@ -12,6 +12,7 @@ names, addresses of machines, people's details or live record contents here.
 | Slug | `wow-chicago` |
 | Branch | `master`, for bookkeeping under `loop/` only. That deploys nothing |
 | Product changes | Merging anything else to `master` deploys production. So **every product PR is leashed (line 4)**: the conductor never merges one, and Yazan's "merge all" is a production release |
+| Reverts | **This replaces the skill's own rule.** The loop never reverts on `master` by itself, even when the score drops after a "merge all": that would be a second release nobody approved. It opens the revert as a PR, says what broke, and asks at once |
 | Starts when | PR #5 is released, production has data, Yazan has answered the charter's open questions 1 and 2, and he says "start the loop". Until then `loop/mode` stays `stopped` |
 | Preflight | `sh loop/preflight.sh`, the first thing a round runs. `stopped`: the round ends at once |
 | Modes | `loop/mode` holds `nightly`, `continuous` or `stopped` |
@@ -20,6 +21,7 @@ names, addresses of machines, people's details or live record contents here.
 | Install | `yarn --cwd client install --frozen-lockfile`, `pip install -r requirements-dev.txt` |
 | Checks | CI on the PR. It is the only place the whole set runs; a builder runs what its ticket touches |
 | Before every push | `pytest tests/test_tracked_files.py`. The repository is public: after a push it is too late |
+| Before a push to `master` | `git diff --name-only origin/master...HEAD \| grep -v '^loop/'` prints nothing. Anything it prints belongs in a PR |
 | Score | The `score` job in CI prints it. Locally: `python loop/score.py --junit <files> --smoke <file>` |
 | Preview | None yet (charter, open question 4). Until there is one, a landed intent is shown with the screenshots CI keeps from the browser checks |
 | Data | Invented rows only. No lane gets a copy of the production database or its files |
@@ -49,13 +51,14 @@ starts passing without being marked, so the PR that completes a job marks it.
 | 13 | Who to call | a property page names its ward and links to the ward office |
 | 14 | Light | a first visit sends much less than it does today |
 | 15 | Keeps itself current | data refreshes on schedule, and a failed refresh changes nothing a visitor sees |
+| 16 | Found as he chose | search engines can list exactly the pages Yazan allowed |
 
 ## Stages
 
 Reach each bar before starting the next.
 
 1. **Trustworthy.** Jobs 1 to 8, 11, 12 and 15.
-2. **Easy to reach.** Jobs 9, 10, 13 and 14.
+2. **Easy to reach.** Jobs 9, 10, 13, 14 and 16.
 3. **Driven by use.** New intents come from the sources below.
 
 ## Sources (read-only)
@@ -76,7 +79,7 @@ These stay open PRs for Yazan. A leashed ticket names its line.
    publishing records in bulk.
 2. **Real data:** anything that loads, changes or deletes it, or a new data source.
 3. **Sending:** anything that goes to a person.
-4. **Shipping:** every product change, because its merge deploys; and `deploy-*.yml`, Dockerfiles, compose files,
+4. **Shipping:** every product change and every revert, because its merge deploys; and `deploy-*.yml`, Dockerfiles, compose files,
    runners, repository settings, and the scripts that touch production.
 5. **Cost:** a paid service or a new account.
 6. **The rules:** loosening a check, a score case, this file or the charter.

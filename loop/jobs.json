@@ -119,5 +119,12 @@
     "cases": [
       ["pytest:test_scheduled_refresh", 4]
     ]
+  },
+  "16": {
+    "name": "Found as he chose",
+    "held": false,
+    "cases": [
+      ["pytest:test_indexing_rule", 2]
+    ]
   }
 }

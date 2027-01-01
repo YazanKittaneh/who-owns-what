@@ -1,7 +1,7 @@
 ---
 status: ready
 waiting: owner
-job: 9
+job: 16
 stage: 2
 priority: 10
 source: finding
@@ -21,7 +21,8 @@ tickets: []
 
 ## Literal check
 
-1. The chosen rule for property pages and for owner pages is what `robots.txt` and the pages themselves say. Check: a test for each, written once the rule is chosen.
+1. The chosen rule for property pages and for owner pages is what `robots.txt` and the pages themselves say. Check: `tests/test_indexing_rule.py`, one case for each, written once the rule is chosen.
+2. Job 16 passes on `master`. Check: the score, after the release that contains it.
 
 **Where he sees it:** Search results.
 
