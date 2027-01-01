@@ -76,7 +76,9 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
-def load_dataset(conn, data_dir: Path, spec: CsvDataset, run_id: str) -> None:
+def load_dataset(
+    conn, data_dir: Path, spec: CsvDataset, run_id: str, required: bool = False
+) -> None:
     csv_path = data_dir / spec.csv_relpath
     if not csv_path.exists():
         print(f"Warning: {csv_path} not found, skipping {spec.name}")
@@ -90,6 +92,8 @@ def load_dataset(conn, data_dir: Path, spec: CsvDataset, run_id: str) -> None:
             status="skipped",
             details={"reason": "source_csv_missing"},
         )
+        if required:
+            raise FileNotFoundError(f"Missing CSV for {spec.name}: {csv_path}")
         return
 
     try:
@@ -209,7 +213,7 @@ def main() -> None:
 
     # Load datasets
     for spec in datasets_to_load:
-        load_dataset(conn, data_dir, spec, run_id)
+        load_dataset(conn, data_dir, spec, run_id, required=bool(args.dataset))
 
     # Load Woodstock metadata separately (JSON-based, not CSV)
     if not args.dataset or args.dataset == "woodstock_mortgage_metadata":

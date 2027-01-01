@@ -69,17 +69,16 @@ download all show it.
 
 The first load needs a complete business licence file. The copy downloaded on
 2026-03-30 stops partway (739,745 of 1,192,014 rows), and the loader refuses it.
-Replace it first; `curl` fails, and keeps the old file, if the download is cut off:
+Replace it first. This also keeps the city's own row count beside the file, which the
+loader checks; the old file stays if the download fails:
 
 ```bash
-cd /root/who-owns-what/data/supplemental-20260329/corporate
-curl -fL -o licenses.part "https://data.cityofchicago.org/api/v3/views/r5kz-chrr/export.csv?accessType=DOWNLOAD" &&
-  mv licenses.part chicago_business_licenses.csv
+sh scripts/fetch_business_licenses.sh /root/who-owns-what/data/supplemental-20260329
 ```
 
 A missing, empty or cut-off CSV leaves the existing table alone. So does a core file
 with less than a third of the current rows, and a supplemental file with fewer rows
-than its source listed (`source_rows` in the loaders). Set `WOW_ALLOW_SHRINK=1` to
+than its source listed (a `.rows` file beside it, or `source_rows` in the loaders). Set `WOW_ALLOW_SHRINK=1` to
 load one anyway.
 
 This rebuilds the objects defined by `who-owns-what.yml`, including:

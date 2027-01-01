@@ -11,8 +11,9 @@ import pytest
 from dbtool import create_missing_tables
 from load_audit import ensure_load_audit_table
 from scripts import load_source_expansion, load_supplemental_data
+from supplemental_csv import checked_copy
 
-from .nycdb_context import TEST_DB
+from .nycdb_context import TEST_DB, TEST_DB_URL
 
 ROOT = Path(__file__).resolve().parents[1]
 RECORDER = next(
@@ -78,6 +79,35 @@ def test_a_failed_reload_keeps_the_rows(loader):
     assert count() == 1
     load("2")
     assert count() == 1
+
+
+def test_the_count_that_came_with_a_download_is_the_one_that_counts(tmp_path):
+    spec = replace(IHS, source_rows=2)
+    path = tmp_path / spec.csv_relpath
+    path.parent.mkdir()
+    header = ",".join(name for name, _, _ in spec.columns)
+    path.write_text(header + "\n" + 3 * (",".join("1" for _ in spec.columns) + "\n"))
+
+    def rows():
+        with checked_copy(tmp_path, spec) as (_, count):
+            return count
+
+    assert rows() == 3
+    path.with_suffix(".rows").write_text("3\n")
+    assert rows() == 3
+    path.with_suffix(".rows").write_text("4\n")
+    with pytest.raises(ValueError):
+        rows()
+
+
+def test_a_file_asked_for_by_name_is_never_skipped(db, tmp_path, monkeypatch):
+    monkeypatch.setenv("DATABASE_URL", TEST_DB_URL)
+    command = ["load", "--data-dir", str(tmp_path)]
+    monkeypatch.setattr("sys.argv", command)
+    load_source_expansion.main()
+    monkeypatch.setattr("sys.argv", [*command, "--dataset", "ihs_indicators"])
+    with pytest.raises(FileNotFoundError):
+        load_source_expansion.main()
 
 
 def test_creating_a_missing_table_keeps_the_rows_of_the_others(db):
