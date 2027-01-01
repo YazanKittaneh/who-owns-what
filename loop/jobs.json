@@ -147,7 +147,9 @@
       "pytest:tests.test_supplemental_loading::test_a_failed_reload_keeps_the_rows[loader1]",
       "pytest:tests.test_supplemental_loading::test_creating_a_missing_table_keeps_the_rows_of_the_others",
       "pytest:tests.test_supplemental_loading::test_damaged_woodstock_notes_keep_the_rows",
-      "pytest:tests.test_supplemental_loading::test_every_listed_row_count_matches_the_notes_beside_the_files"
+      "pytest:tests.test_supplemental_loading::test_every_listed_row_count_matches_the_notes_beside_the_files",
+      "pytest:tests.test_supplemental_loading::test_the_count_that_came_with_a_download_is_the_one_that_counts",
+      "pytest:tests.test_supplemental_loading::test_a_file_asked_for_by_name_is_never_skipped"
     ]
   },
   "8": {

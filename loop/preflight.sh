@@ -5,9 +5,11 @@
 stopped() { echo stopped; exit 0; }
 cd "$(dirname "$0")/.." || stopped
 GIT_TERMINAL_PROMPT=0 git fetch -q origin master 2>/dev/null || stopped
-[ "$(git rev-parse HEAD)" = "$(git rev-parse FETCH_HEAD)" ] || stopped
-[ -z "$(git status --porcelain -- loop)" ] || stopped
-grep -q '^\*\*Status:\*\* agreed' loop/CHARTER.md || stopped
+here=$(git rev-parse HEAD) || stopped
+master=$(git rev-parse FETCH_HEAD) || stopped
+changes=$(git status --porcelain -- loop) || stopped
+[ "$here" = "$master" ] && [ -z "$changes" ] || stopped
+[ "$(grep '^\*\*Status:' loop/CHARTER.md)" = '**Status:** agreed' ] || stopped
 case "$(cat loop/mode 2>/dev/null)" in
 nightly | continuous) echo work ;;
 *) stopped ;;

@@ -1,4 +1,5 @@
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -139,7 +140,7 @@ def master(tmp_path):
 
     def publish(mode="nightly", status="agreed"):
         (there / "loop" / "mode").write_text(f"{mode}\n")
-        (there / "loop" / "CHARTER.md").write_text(f"**Status:** {status} today\n")
+        (there / "loop" / "CHARTER.md").write_text(f"**Status:** {status}\n")
         git("add", ".", cwd=there)
         git("commit", "--allow-empty", "-m", "x", cwd=there)
 
@@ -152,13 +153,24 @@ def master(tmp_path):
     return here, git, publish, preflight
 
 
-def test_the_loop_works_when_master_says_so(master):
-    *_, preflight = master
+@pytest.mark.parametrize("mode", ["nightly", "continuous"])
+def test_the_loop_works_when_master_says_so(master, mode):
+    _, git, publish, preflight = master
+    publish(mode=mode)
+    git("pull", "origin", "master")
     assert preflight() == "work"
 
 
 @pytest.mark.parametrize(
-    "said", [{"mode": "stopped"}, {"mode": "x"}, {"mode": ""}, {"status": "proposed"}]
+    "said",
+    [
+        {"mode": "stopped"},
+        {"mode": "x"},
+        {"mode": ""},
+        {"status": "proposed"},
+        {"status": "agreed in principle, pending approval"},
+        {"status": "agreed\n**Status:** proposed"},
+    ],
 )
 def test_the_loop_stays_stopped_unless_master_says_otherwise(master, said):
     here, git, publish, preflight = master
@@ -179,5 +191,21 @@ def test_the_loop_stays_stopped_when_master_cannot_be_read(master):
     assert preflight() == "stopped"
 
 
-def test_this_repository_ships_with_the_loop_off():
-    assert (LOOP / "mode").read_text().strip() == "stopped"
+@pytest.mark.parametrize("broken", ["status", "rev-parse"])
+def test_the_loop_stays_stopped_when_git_fails(master, tmp_path, monkeypatch, broken):
+    *_, preflight = master
+    fake = tmp_path / "bin" / "git"
+    fake.parent.mkdir()
+    fake.write_text(
+        f'#!/bin/sh\n[ "$1" != {broken} ] || exit 1\nexec {shutil.which("git")} "$@"\n'
+    )
+    fake.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{fake.parent}:{os.environ['PATH']}")
+    assert preflight() == "stopped"
+
+
+def test_a_running_mode_comes_with_an_agreed_charter():
+    mode = (LOOP / "mode").read_text().strip()
+    lines = (LOOP / "CHARTER.md").read_text().splitlines()
+    status = [line for line in lines if line.startswith("**Status:")]
+    assert mode == "stopped" or status == ["**Status:** agreed"]
