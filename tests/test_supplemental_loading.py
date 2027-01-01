@@ -61,7 +61,7 @@ def test_a_failed_reload_keeps_the_rows(loader):
     with pytest.raises(ValueError):
         load("1", extra=",1")  # one value too many
     with pytest.raises(csv.Error):
-        load("1", extra='"oops')  # ends inside a quoted value
+        load('"oops')  # ends inside a quoted value
     assert count() == 1
     load("2")
     assert count() == 1

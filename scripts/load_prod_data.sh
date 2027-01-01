@@ -101,11 +101,13 @@ fi
 files=$CORE
 [ "$FIRST_LOAD" = no ] || files="$CORE $EXTRA"
 [ ! -e "$DATA_DIR/$OPTIONAL" ] || files="$files $OPTIONAL"
-# Read as the loader will: same user, same mount. $1 and $file belong to that shell.
+# Read as the loader will: same user, same mount. A download that was cut off almost
+# never ends with a newline. $1 and $file belong to that shell.
 # shellcheck disable=SC2016,SC2086
 run sh -c 'for file; do
-    [ -s "data/$file" ] && head -c 1 "data/$file" > /dev/null || { echo "  data/$file"; exit 1; }
-done' check $files || fail "that file is missing, empty or not readable by the loader"
+    [ -s "data/$file" ] && head -c 1 "data/$file" > /dev/null &&
+        [ -z "$(tail -c 1 "data/$file")" ] || { echo "  data/$file"; exit 1; }
+done' check $files || fail "that file is missing, empty, cut off or not readable by the loader"
 
 bytes=0
 for file in $CORE; do

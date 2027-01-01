@@ -61,6 +61,16 @@ It fills the database that the running `who-owns-what-prod` API uses, then check
 `/api/health/data/`. Set `WOW_PROJECT` to use it on another stack. Sections 3 and
 4 are only for loading one package by itself; both empty their tables first.
 
+The first load needs a complete business licence file. The copy downloaded on
+2026-03-30 stops partway (739,745 of 1,192,014 rows), and the loader refuses it.
+Replace it first; `curl` fails, and keeps the old file, if the download is cut off:
+
+```bash
+cd /root/who-owns-what/data/supplemental-20260329/corporate
+curl -fL -o licenses.part "https://data.cityofchicago.org/api/v3/views/r5kz-chrr/export.csv?accessType=DOWNLOAD" &&
+  mv licenses.part chicago_business_licenses.csv
+```
+
 A missing, empty or cut-off CSV leaves the existing table alone. So does one with
 less than a third of the current rows; set `WOW_ALLOW_SHRINK=1` if that is intended.
 

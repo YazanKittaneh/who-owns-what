@@ -73,7 +73,7 @@ Snapshot source: revalidated by direct query against the running `wow-api` DB co
 | `chi_tax_sale_scavenger` | 5,609 | Raw scavenger sale |
 | `chi_recorder_documents` | 511,173 | Raw recorder docs |
 | `chi_business_owners` | 327,443 | Raw business owners |
-| `chi_business_licenses` | 739,745 | Raw business licenses |
+| `chi_business_licenses` | 739,745 (incomplete download; see the runbook) | Raw business licenses |
 | `wow_tax_sale_summary` | 882,697 | Derived tax sale summary |
 | `wow_recorder_summary` | 882,697 | Derived recorder summary |
 | `wow_business_linkage_matches` | 194,258 | Match records |
