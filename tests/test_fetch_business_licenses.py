@@ -51,6 +51,8 @@ def test_the_file_arrives_with_its_count(fetch):
     [
         ('"count"\n"1', 18),  # the connection broke
         ('"count"\n"1215217"\n', 22),
+        ('"count"\n"1', 0),  # cut off, yet no error
+        ('"total"\n"1215217"\n', 0),
         ("", 0),
         ('"count"\n', 0),
         ('"count"\n"0"\n', 0),
@@ -58,7 +60,18 @@ def test_the_file_arrives_with_its_count(fetch):
         ('"count"\n"12"\n"34"\n', 0),
         ("<html>\n404\n</html>\n", 0),
     ],
-    ids=["broken", "refused", "empty", "none", "zero", "gap", "two", "page"],
+    ids=[
+        "broken",
+        "refused",
+        "open",
+        "heading",
+        "empty",
+        "none",
+        "zero",
+        "gap",
+        "two",
+        "page",
+    ],
 )
 def test_without_a_clear_count_nothing_changes(fetch, answer, exit_code):
     code, files = fetch(answer, answer_exit=exit_code)
