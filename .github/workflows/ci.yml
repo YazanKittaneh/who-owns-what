@@ -18,10 +18,9 @@ on:
     paths-ignore:
       - 'loop/intents/**'
       - 'loop/tickets/**'
-      - 'loop/**.md'
+      - 'loop/suggestions.md'
       - 'loop/*.log'
       - 'loop/mode'
-      - 'loop/perspectives'
 
 jobs:
   backend:
@@ -197,7 +196,7 @@ jobs:
         run: yarn typecheck
 
   # How many of the loop's jobs pass (loop/LOOP.md). Fails when one that used to
-  # pass no longer does, or when its cases were removed.
+  # pass no longer does, or when a PR takes its cases off the list.
   score:
     needs: [backend, frontend]
     if: always() && needs.backend.result != 'cancelled' && needs.frontend.result != 'cancelled'
@@ -208,6 +207,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6.0.2
+        with:
+          fetch-depth: 2 # a PR is checked out merged; its first parent is the base
 
       - name: Collect the results
         uses: actions/download-artifact@v4
@@ -215,4 +216,12 @@ jobs:
           path: results
 
       - name: Score
-        run: python3 loop/score.py --junit results/backend-results/*.xml --smoke results/browser-results/smoke-results.txt
+        run: |
+          set --
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] && git cat-file -e HEAD^1:loop/jobs.json; then
+            git show HEAD^1:loop/jobs.json > base-jobs.json
+            set -- --base base-jobs.json
+          fi
+          python3 loop/score.py "$@" \
+            --junit results/backend-results/core.xml results/backend-results/sql.xml \
+            --smoke results/browser-results/smoke-results.txt

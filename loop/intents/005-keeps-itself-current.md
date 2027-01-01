@@ -24,7 +24,8 @@ tickets: []
 2. When any step fails, visitors keep seeing the complete previous data. Check: `tests/test_scheduled_refresh.py`, failing after the first table.
 3. A refresh more than 10 days old, or a failed one, is reported by `/api/health/data/`. Check: two cases in the same file.
 4. A backup made before a refresh can be restored, and the restored site answers. Check: a case in the same file, on invented data.
-5. Job 15 passes on `master`. Check: the score, after the release that contains it.
+5. The schedule is in this repository and runs the refresh command that the other cases test. Check: a case in the same file.
+6. Job 15 passes on `master`. Check: the score, after the release that contains it.
 
 **Where he sees it:** The dates on the property page.
 

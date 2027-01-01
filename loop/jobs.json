@@ -3,128 +3,224 @@
     "name": "Look up",
     "held": true,
     "cases": [
-      ["pytest:test_address_search_sql", 4],
-      ["smoke:home page", 1],
-      ["smoke:find owners page", 1],
-      ["smoke:property page", 1],
-      ["smoke:property page in Spanish", 1],
-      ["smoke:Enter searches what was typed, not the previous suggestions", 1]
+      "pytest:tests.test_address_search_sql.TestAddressSearchSql::test_search_matches_street_substrings",
+      "pytest:tests.test_address_search_sql.TestAddressSearchSql::test_search_suggests_nearby_house_numbers",
+      "pytest:tests.test_address_search_sql.TestAddressSearchSql::test_search_prefers_matching_direction_prefixes",
+      "pytest:tests.test_address_search_sql.TestAddressSearchSql::test_fallback_search_works_without_wow_parcels",
+      "smoke:home page",
+      "smoke:find owners page",
+      "smoke:property page",
+      "smoke:property page in Spanish",
+      "smoke:Enter searches what was typed, not the previous suggestions"
     ]
   },
   "2": {
     "name": "True counts",
     "held": true,
     "cases": [
-      ["pytest:test_building_counts_sql", 35],
-      ["smoke:portfolio table puts Chicago counts in the right columns", 1]
+      "pytest:tests.test_building_counts_sql.TestBuildingCounts::test_each_unit_shows_its_buildings_counts",
+      "pytest:tests.test_building_counts_sql.TestBuildingCounts::test_repeated_source_rows_count_once_with_the_latest_status",
+      "pytest:tests.test_building_counts_sql.TestBuildingCounts::test_streets_that_begin_like_a_unit_marker_are_not_merged",
+      "pytest:tests.test_building_counts_sql.TestBuildingCounts::test_portfolio_totals_count_each_building_once",
+      "pytest:tests.test_building_counts_sql.TestBuildingCounts::test_portfolio_timeline_counts_each_building_once[address_indicatorhistory_chi.sql]",
+      "pytest:tests.test_building_counts_sql.TestBuildingCounts::test_portfolio_timeline_counts_each_building_once[address_indicatorhistory_chi_with_ihs.sql]",
+      "pytest:tests.test_building_counts_sql.TestBuildingCounts::test_timeline_uses_the_building_recorded_for_each_parcel",
+      "pytest:tests.test_building_counts_sql.TestBuildingCounts::test_history_agrees_with_the_totals",
+      "pytest:tests.test_building_counts_sql.TestBuildingCounts::test_history_keeps_one_row_per_building_and_month",
+      "pytest:tests.test_building_counts_sql.TestBuildingCounts::test_a_malformed_date_is_left_out_of_the_history",
+      "pytest:tests.test_building_counts_sql.TestBuildingCounts::test_address_api_exposes_the_building_key",
+      "pytest:tests.test_building_counts_sql.TestBuildingCounts::test_building_key[100 N Sample St Apt 3B-100 N SAMPLE ST]",
+      "pytest:tests.test_building_counts_sql.TestBuildingCounts::test_building_key[100 N SAMPLE ST APT3B-100 N SAMPLE ST]",
+      "pytest:tests.test_building_counts_sql.TestBuildingCounts::test_building_key[100 N SAMPLE ST APT. 3-100 N SAMPLE ST]",
+      "pytest:tests.test_building_counts_sql.TestBuildingCounts::test_building_key[100 N SAMPLE ST #3-100 N SAMPLE ST]",
+      "pytest:tests.test_building_counts_sql.TestBuildingCounts::test_building_key[100 N SAMPLE ST STE 200-100 N SAMPLE ST]",
+      "pytest:tests.test_building_counts_sql.TestBuildingCounts::test_building_key[100 N SAMPLE ST FL 2-100 N SAMPLE ST]",
+      "pytest:tests.test_building_counts_sql.TestBuildingCounts::test_building_key[100 N SAMPLE ST P-12-100 N SAMPLE ST]",
+      "pytest:tests.test_building_counts_sql.TestBuildingCounts::test_building_key[100 N SAMPLE ST, UNIT 2-100 N SAMPLE ST]",
+      "pytest:tests.test_building_counts_sql.TestBuildingCounts::test_building_key[100 N SAMPLE ST 1205-100 N SAMPLE ST]",
+      "pytest:tests.test_building_counts_sql.TestBuildingCounts::test_building_key[100 N SAMPLE ST#2-100 N SAMPLE ST]",
+      "pytest:tests.test_building_counts_sql.TestBuildingCounts::test_building_key[100 N SAMPLE STREET PH1-100 N SAMPLE ST]",
+      "pytest:tests.test_building_counts_sql.TestBuildingCounts::test_building_key[5000 S PHILLIPS AVE-5000 S PHILLIPS AVE]",
+      "pytest:tests.test_building_counts_sql.TestBuildingCounts::test_building_key[100 N SAMPLE ST B2-100 N SAMPLE ST]",
+      "pytest:tests.test_building_counts_sql.TestBuildingCounts::test_building_key[100 E SOUTH WATER STREET-100 E SOUTH WATER ST]",
+      "pytest:tests.test_building_counts_sql.TestBuildingCounts::test_building_key[100 N SAMPLE AVENUE 3N-100 N SAMPLE AVE]",
+      "pytest:tests.test_building_counts_sql.TestBuildingCounts::test_building_key[9700 S AVENUE L-9700 S AVENUE L]",
+      "pytest:tests.test_building_counts_sql.TestBuildingCounts::test_building_key[3500 N ST LOUIS AVE-3500 N ST LOUIS AVE]",
+      "pytest:tests.test_building_counts_sql.TestBuildingCounts::test_building_key[100 E 55TH ST-100 E 55TH ST]",
+      "pytest:tests.test_building_counts_sql.TestBuildingCounts::test_building_key[  100   N SAMPLE  ST -100 N SAMPLE ST]",
+      "pytest:tests.test_building_counts_sql.TestBuildingCounts::test_building_key[4000 W FLOURNOY ST-4000 W FLOURNOY ST]",
+      "pytest:tests.test_building_counts_sql.TestBuildingCounts::test_building_key[5000 S STEWART AVE-5000 S STEWART AVE]",
+      "pytest:tests.test_building_counts_sql.TestBuildingCounts::test_building_key[1500 N PAULINA ST UNIT 2-1500 N PAULINA ST]",
+      "pytest:tests.test_building_counts_sql.TestBuildingCounts::test_building_key[-None]",
+      "pytest:tests.test_building_counts_sql.TestBuildingCounts::test_building_key[None-None]",
+      "smoke:portfolio table puts Chicago counts in the right columns"
     ]
   },
   "3": {
     "name": "Same owner",
     "held": true,
     "cases": [
-      ["pytest:test_portfolio_chicago", 21],
-      ["smoke:owner page", 1]
+      "pytest:tests.test_portfolio_chicago::test_normalize_owner_name_punctuation_and_suffix_variants_collapse",
+      "pytest:tests.test_portfolio_chicago::test_normalize_owner_name_strips_repeated_suffix_tokens",
+      "pytest:tests.test_portfolio_chicago::test_normalize_owner_name_preserves_word_order",
+      "pytest:tests.test_portfolio_chicago::test_normalize_owner_name_keeps_numbers",
+      "pytest:tests.test_portfolio_chicago::test_normalize_owner_name_empty_and_none",
+      "pytest:tests.test_portfolio_chicago::test_normalize_mailing_address_basic",
+      "pytest:tests.test_portfolio_chicago::test_normalize_mailing_address_strips_unit_designators",
+      "pytest:tests.test_portfolio_chicago::test_normalize_mailing_address_zip_digits_only_first_five",
+      "pytest:tests.test_portfolio_chicago::test_normalize_mailing_address_none_when_street_empty",
+      "pytest:tests.test_portfolio_chicago::test_is_generic_owner_name_blocklist",
+      "pytest:tests.test_portfolio_chicago::test_is_generic_owner_name_specific_names_not_generic",
+      "pytest:tests.test_portfolio_chicago::test_is_generic_owner_name_trustee_prefix_handling",
+      "pytest:tests.test_portfolio_chicago::test_same_normalized_name_different_punctuation_merges",
+      "pytest:tests.test_portfolio_chicago::test_different_names_sharing_normalized_address_merge",
+      "pytest:tests.test_portfolio_chicago::test_generic_name_rows_never_merge_even_sharing_address",
+      "pytest:tests.test_portfolio_chicago::test_generic_name_rows_group_by_exact_raw_name",
+      "pytest:tests.test_portfolio_chicago::test_high_degree_address_creates_no_merges",
+      "pytest:tests.test_portfolio_chicago::test_empty_name_rows_become_singletons_by_fallback_key",
+      "pytest:tests.test_portfolio_chicago::test_large_component_is_split_by_louvain",
+      "pytest:tests.test_portfolio_chicago::test_every_pin_appears_exactly_once_mixed_input",
+      "pytest:tests.test_portfolio_chicago::test_graph_json_only_for_small_groups",
+      "smoke:owner page"
     ]
   },
   "4": {
     "name": "How fresh",
     "held": false,
     "cases": [
-      ["smoke:property page dates every source", 1]
+      "smoke:property page dates every source"
     ]
   },
   "5": {
     "name": "The city's verdict",
     "held": false,
     "cases": [
-      ["pytest:test_scofflaw", 3],
-      ["smoke:property page shows the city's scofflaw listing", 1]
+      "planned:tests/test_scofflaw.py (3 cases)",
+      "smoke:property page shows the city's scofflaw listing"
     ]
   },
   "6": {
     "name": "No contact details",
     "held": true,
     "cases": [
-      ["pytest:test_public_api::test_public_callers_get_the_page_without_contact_details", 8],
-      ["pytest:test_public_api::test_entity_lookups_need_the_admin_token", 2],
-      ["pytest:test_public_api::test_contacts_stay_hidden_when_no_admin_token_is_configured", 1],
-      ["pytest:test_tracked_files", 3]
+      "pytest:tests.test_public_api::test_public_callers_get_the_page_without_contact_details[address_query-None]",
+      "pytest:tests.test_public_api::test_public_callers_get_the_page_without_contact_details[address_query-wrong]",
+      "pytest:tests.test_public_api::test_public_callers_get_the_page_without_contact_details[address_buildinginfo-None]",
+      "pytest:tests.test_public_api::test_public_callers_get_the_page_without_contact_details[address_buildinginfo-wrong]",
+      "pytest:tests.test_public_api::test_public_callers_get_the_page_without_contact_details[address_nearby-None]",
+      "pytest:tests.test_public_api::test_public_callers_get_the_page_without_contact_details[address_nearby-wrong]",
+      "pytest:tests.test_public_api::test_public_callers_get_the_page_without_contact_details[parcel_entities-None]",
+      "pytest:tests.test_public_api::test_public_callers_get_the_page_without_contact_details[parcel_entities-wrong]",
+      "pytest:tests.test_public_api::test_entity_lookups_need_the_admin_token[entity_search-params0]",
+      "pytest:tests.test_public_api::test_entity_lookups_need_the_admin_token[entity_contacts-params1]",
+      "pytest:tests.test_public_api::test_contacts_stay_hidden_when_no_admin_token_is_configured",
+      "pytest:tests.test_tracked_files::test_no_spreadsheets_archives_or_database_dumps_are_tracked",
+      "pytest:tests.test_tracked_files::test_the_data_folder_holds_only_notes",
+      "pytest:tests.test_tracked_files::test_only_the_known_environment_examples_are_tracked"
     ]
   },
   "7": {
     "name": "Safe refresh",
     "held": true,
     "cases": [
-      ["pytest:test_dataset_loading", 16],
-      ["pytest:test_public_api::test_data_health_notices_empty_feeds_and_broken_queries", 4]
+      "pytest:tests.test_dataset_loading.TestDatasetLoading::test_an_unusable_file_keeps_the_rows_and_is_recorded_as_failed[]",
+      "pytest:tests.test_dataset_loading.TestDatasetLoading::test_an_unusable_file_keeps_the_rows_and_is_recorded_as_failed[geo_type,ward,ward_id\\n]",
+      "pytest:tests.test_dataset_loading.TestDatasetLoading::test_an_unusable_file_keeps_the_rows_and_is_recorded_as_failed[surprise\\n1\\n]",
+      "pytest:tests.test_dataset_loading.TestDatasetLoading::test_an_unusable_file_keeps_the_rows_and_is_recorded_as_failed[geo_type,ward,ward_id\\n\"\",\"\",\"\"\\n]",
+      "pytest:tests.test_dataset_loading.TestDatasetLoading::test_an_unusable_file_keeps_the_rows_and_is_recorded_as_failed[geo_type,ward,ward_id\\nward,\"7]",
+      "pytest:tests.test_dataset_loading.TestDatasetLoading::test_an_unusable_file_keeps_the_rows_and_is_recorded_as_failed[geo_type,ward,ward_id\\nward,7]",
+      "pytest:tests.test_dataset_loading.TestDatasetLoading::test_an_unusable_file_keeps_the_rows_and_is_recorded_as_failed[geo_type,ward,ward_id\\nward,7,7,7\\n]",
+      "pytest:tests.test_dataset_loading.TestDatasetLoading::test_a_missing_file_keeps_the_rows",
+      "pytest:tests.test_dataset_loading.TestDatasetLoading::test_a_good_file_replaces_the_rows",
+      "pytest:tests.test_dataset_loading.TestDatasetLoading::test_parcels_without_a_pin_are_not_usable_rows",
+      "pytest:tests.test_dataset_loading.TestDatasetLoading::test_a_much_smaller_file_needs_the_operators_say_so",
+      "pytest:tests.test_dataset_loading.TestDatasetLoading::test_readers_are_not_blocked_while_rows_are_copied",
+      "pytest:tests.test_dataset_loading.TestDatasetLoading::test_a_second_refresh_is_refused_while_one_is_running",
+      "pytest:tests.test_dataset_loading.TestDatasetLoading::test_a_missing_file_changes_nothing_while_another_refresh_runs",
+      "pytest:tests.test_dataset_loading.TestDatasetLoading::test_a_failed_statement_keeps_its_error_and_releases_the_lock",
+      "pytest:tests.test_dataset_loading.TestDatasetLoading::test_losing_the_connection_stops_the_writes_and_frees_the_lock",
+      "pytest:tests.test_public_api::test_data_health_notices_empty_feeds_and_broken_queries[TRUNCATE chi_311-chi_311]",
+      "pytest:tests.test_public_api::test_data_health_notices_empty_feeds_and_broken_queries[TRUNCATE chi_owners-chi_owners]",
+      "pytest:tests.test_public_api::test_data_health_notices_empty_feeds_and_broken_queries[DROP TABLE wow_tax_sale_summary-get_assoc_addrs_from_pin]",
+      "pytest:tests.test_public_api::test_data_health_notices_empty_feeds_and_broken_queries[ALTER TABLE wow_building_history RENAME building TO old-timeline]",
+      "pytest:tests.test_supplemental_loading::test_a_failed_reload_keeps_the_rows[loader0]",
+      "pytest:tests.test_supplemental_loading::test_a_failed_reload_keeps_the_rows[loader1]",
+      "pytest:tests.test_supplemental_loading::test_creating_a_missing_table_keeps_the_rows_of_the_others",
+      "pytest:tests.test_supplemental_loading::test_damaged_woodstock_notes_keep_the_rows",
+      "pytest:tests.test_supplemental_loading::test_every_listed_row_count_matches_the_notes_beside_the_files"
     ]
   },
   "8": {
     "name": "Explains itself",
     "held": false,
     "cases": [
-      ["smoke:method page describes Chicago", 1]
+      "smoke:method page describes Chicago"
     ]
   },
   "9": {
     "name": "Worth sharing",
     "held": false,
     "cases": [
-      ["smoke:a shared link shows the building", 1],
-      ["pytest:test_link_preview", 2]
+      "smoke:a shared link shows the building",
+      "planned:tests/test_link_preview.py (2 cases)"
     ]
   },
   "10": {
     "name": "For everyone",
     "held": false,
     "cases": [
-      ["smoke:map buildings can be reached by keyboard", 1],
-      ["smoke:pages fit a small phone", 1]
+      "smoke:map buildings can be reached by keyboard",
+      "smoke:pages fit a small phone"
     ]
   },
   "11": {
     "name": "Honest when broken",
     "held": true,
     "cases": [
-      ["pytest:test_public_api::test_missing_tables_are_an_outage_not_an_empty_result", 5],
-      ["smoke:an address search outage is not reported as no match", 1],
-      ["smoke:owner page tells an outage apart from no results, and can retry", 1]
+      "pytest:tests.test_public_api::test_missing_tables_are_an_outage_not_an_empty_result[owner_current-params0]",
+      "pytest:tests.test_public_api::test_missing_tables_are_an_outage_not_an_empty_result[owner_search_by_area-params1]",
+      "pytest:tests.test_public_api::test_missing_tables_are_an_outage_not_an_empty_result[address_nearby-params2]",
+      "pytest:tests.test_public_api::test_missing_tables_are_an_outage_not_an_empty_result[address_indicatorhistory-params3]",
+      "pytest:tests.test_public_api::test_missing_tables_are_an_outage_not_an_empty_result[address_overview_map-params4]",
+      "smoke:an address search outage is not reported as no match",
+      "smoke:owner page tells an outage apart from no results, and can retry",
+      "pytest:tests.test_rate_limit_cache::test_without_redis_requests_are_served_and_still_limited",
+      "pytest:tests.test_rate_limit_cache::test_requests_are_limited_when_the_cache_works"
     ]
   },
   "12": {
     "name": "Nobody left out",
     "held": false,
     "cases": [
-      ["pytest:test_complete_download", 4]
+      "planned:tests/test_complete_download.py (4 cases)"
     ]
   },
   "13": {
     "name": "Who to call",
     "held": false,
     "cases": [
-      ["smoke:property page names the ward and its office", 1]
+      "smoke:property page names the ward and its office"
     ]
   },
   "14": {
     "name": "Light",
     "held": false,
     "cases": [
-      ["smoke:first visit stays within its size budget", 1]
+      "smoke:first visit stays within its size budget"
     ]
   },
   "15": {
     "name": "Keeps itself current",
     "held": false,
     "cases": [
-      ["pytest:test_scheduled_refresh", 4]
+      "planned:tests/test_scheduled_refresh.py (5 cases)"
     ]
   },
   "16": {
     "name": "Found as he chose",
     "held": false,
     "cases": [
-      ["pytest:test_indexing_rule", 2]
+      "planned:tests/test_indexing_rule.py (2 cases)"
     ]
   }
 }
