@@ -11,8 +11,15 @@ DIR=${1:-/root/who-owns-what/data/supplemental-20260329}/corporate
 FILE=$DIR/chicago_business_licenses
 CITY=https://data.cityofchicago.org
 
-rows=$(curl -fsS -m 120 "$CITY/resource/r5kz-chrr.csv?\$select=count(*)" | tr -dc '0-9')
-[ "${rows:-0}" -gt 0 ] || { echo "The city did not say how many licences there are." >&2; exit 1; }
+# The whole answer is a heading and one number. A failed request stops the script here.
+answer=$(curl -fsS -m 120 "$CITY/resource/r5kz-chrr.csv?\$select=count(*)")
+rows=$(printf '%s\n' "$answer" | tr -d '"\r' | awk 'NR == 2 { n = $0 } END { if (NR == 2) print n }')
+case "$rows" in
+'' | 0* | *[!0-9]*)
+    echo "The city did not say how many licences there are." >&2
+    exit 1
+    ;;
+esac
 curl -fL -o "$FILE.part" "$CITY/api/v3/views/r5kz-chrr/export.csv?accessType=DOWNLOAD"
 # This order: if it stops in between, the loader refuses the old file.
 echo "$rows" > "$FILE.rows"
