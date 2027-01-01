@@ -78,7 +78,7 @@ sh scripts/fetch_business_licenses.sh /root/who-owns-what/data/supplemental-2026
 
 A missing, empty or cut-off CSV leaves the existing table alone. So does a core file
 with less than a third of the current rows, and a supplemental file with fewer rows
-than its source listed (`source_rows` in the loaders, or more when a `.rows` file beside it says so). Set `WOW_ALLOW_SHRINK=1` to
+than its table has or than its source listed (`source_rows` in the loaders, or more when a `.rows` file beside it says so). Set `WOW_ALLOW_SHRINK=1` to
 load one anyway.
 
 This rebuilds the objects defined by `who-owns-what.yml`, including:

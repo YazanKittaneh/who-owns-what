@@ -36,7 +36,7 @@ def loader(request, db, tmp_path):
     conn = TEST_DB.connection()
     ensure_load_audit_table(conn)
 
-    def load(number, extra="", header=None, source_rows=1):
+    def load(number, extra="", header=None, source_rows=1, copies=1):
         names = [source for source, _, _ in spec.columns]
         header = ",".join(f'"{name}"' for name in (header(names) if header else names))
         row = ",".join(
@@ -44,7 +44,7 @@ def loader(request, db, tmp_path):
         )
         path = tmp_path / spec.csv_relpath
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(header + "\n" + (f"{row}{extra}\n" if number else ""))
+        path.write_text(header + "\n" + (f"{row}{extra}\n" if number else "") * copies)
         create_missing_tables(conn, [spec])
         listed = replace(spec, source_rows=source_rows)
         module.load_dataset(conn, tmp_path, listed, "test")
@@ -79,6 +79,17 @@ def test_a_failed_reload_keeps_the_rows(loader):
     assert count() == 1
     load("2")
     assert count() == 1
+
+
+def test_a_smaller_file_replaces_the_rows_only_when_asked(loader, monkeypatch):
+    load, count = loader
+    load("1", copies=3)
+    with pytest.raises(ValueError):
+        load("1", copies=2)
+    assert count() == 3
+    monkeypatch.setenv("WOW_ALLOW_SHRINK", "1")
+    load("1", copies=2)
+    assert count() == 2
 
 
 def test_the_count_that_came_with_a_download_is_the_one_that_counts(tmp_path):
