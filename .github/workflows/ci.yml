@@ -14,6 +14,14 @@ on:
       - develop
       - main
       - master
+    # The loop's notes (loop/LOOP.md) change nothing that is tested.
+    paths-ignore:
+      - 'loop/intents/**'
+      - 'loop/tickets/**'
+      - 'loop/**.md'
+      - 'loop/*.log'
+      - 'loop/mode'
+      - 'loop/perspectives'
 
 jobs:
   backend:
@@ -68,7 +76,7 @@ jobs:
       - name: Run backend tests
         # wow/tests/test_milestone1.py stubs DB access, so it runs anywhere;
         # the rest of wow/tests needs a fully built test DB (see conftest).
-        run: pytest tests wow/tests/test_milestone1.py --ignore=tests/test_sql.py
+        run: pytest tests wow/tests/test_milestone1.py --ignore=tests/test_sql.py --junitxml=results/core.xml
         env:
           SECRET_KEY: ci-secret-key
           ALERTS_API_TOKEN: ci-alerts-token
@@ -80,7 +88,7 @@ jobs:
       # The nightly SQL Integration workflow runs these too, but GitHub switches
       # scheduled workflows off when a repository is quiet.
       - name: Run SQL integration tests
-        run: pytest tests/test_sql.py
+        run: pytest tests/test_sql.py --junitxml=results/sql.xml
         env:
           SECRET_KEY: ci-secret-key
           ALERTS_API_TOKEN: ci-alerts-token
@@ -88,6 +96,14 @@ jobs:
           ADMIN_API_TOKEN: ci-admin-token
           DATABASE_URL: postgres://wow:wow@127.0.0.1:5432/wow
           TEST_DATABASE_URL: postgres://wow:wow@127.0.0.1:5432/wow_test
+
+      - name: Keep the results for the score
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-results
+          path: results
+          retention-days: 7
 
   # Production builds these two images only after a merge to master. Building them
   # here first means a broken image blocks the release instead of the live site.
@@ -138,14 +154,6 @@ jobs:
         working-directory: client
         run: yarn install --frozen-lockfile
 
-      - name: Check formatting (prettier)
-        working-directory: client
-        run: yarn prettier:check
-
-      - name: Type-check (tsc)
-        working-directory: client
-        run: yarn typecheck
-
       # NOTE: yarn test is not run here yet — the CRA 4 jest toolchain is
       # broken by dependency drift (bundled Babel 7.12 vs plugins requiring
       # 7.22). Restore a test step as part of the toolchain migration
@@ -156,4 +164,55 @@ jobs:
         env:
           BUILD_GIT_SHA: ${{ github.sha }}
           NODE_OPTIONS: --openssl-legacy-provider
-          REACT_APP_API_BASE_URL: https://wow-api.yazan.io
+          # Same origin, so that the browser checks below can answer its requests.
+          REACT_APP_API_BASE_URL: ''
+
+      # Opens the main pages in Chromium against invented API responses.
+      - name: Open the main pages
+        working-directory: client/smoke
+        shell: bash # fails when the checks fail, although tee succeeds
+        run: |
+          npm ci
+          npx playwright install --with-deps --only-shell chromium
+          SCREENSHOTS=screenshots npm run -s smoke | tee smoke-results.txt
+
+      - name: Keep the results for the score
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-results
+          path: |
+            client/smoke/smoke-results.txt
+            client/smoke/screenshots
+          retention-days: 7
+
+      - name: Check formatting (prettier)
+        if: ${{ !cancelled() }}
+        working-directory: client
+        run: yarn prettier:check
+
+      - name: Type-check (tsc)
+        if: ${{ !cancelled() }}
+        working-directory: client
+        run: yarn typecheck
+
+  # How many of the loop's jobs pass (loop/LOOP.md). Fails when one that used to
+  # pass no longer does, or when its cases were removed.
+  score:
+    needs: [backend, frontend]
+    if: always() && needs.backend.result != 'cancelled' && needs.frontend.result != 'cancelled'
+    runs-on: wow-ci
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6.0.2
+
+      - name: Collect the results
+        uses: actions/download-artifact@v4
+        with:
+          path: results
+
+      - name: Score
+        run: python3 loop/score.py --junit results/backend-results/*.xml --smoke results/browser-results/smoke-results.txt

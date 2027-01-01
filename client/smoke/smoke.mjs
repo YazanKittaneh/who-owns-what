@@ -17,6 +17,7 @@ import { API, PIN } from "./fixtures.mjs";
 const BUILD_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "build");
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css" };
 const TIMEOUT_MS = 30000;
+let pictures = 0;
 // Map tiles and web fonts are part of the page; nothing else should be contacted.
 const EXPECTED_HOSTS = /(^|\.)(tile\.openstreetmap\.org|fonts\.googleapis\.com|fonts\.gstatic\.com)$/;
 
@@ -71,6 +72,10 @@ async function visit(path, expected, { api = {}, act, saved = {} } = {}) {
     assert.deepEqual(crashes, [], "the page threw an error");
     assert(!/\{\d+\}|, plural,/.test(text), `raw message template in: ${text.slice(0, 400)}`);
     assert.deepEqual([...strangers], [], "the page contacted unexpected hosts");
+    if (process.env.SCREENSHOTS) {
+      const file = `${path.replace(/\W+/g, "-")}-${++pictures}.png`;
+      await page.screenshot({ path: join(process.env.SCREENSHOTS, file), fullPage: true });
+    }
     return { text, extra };
   } finally {
     await context.close();

@@ -56,3 +56,5 @@ test-results/
 # Never commit spreadsheets/exports with personal data
 data/*.xlsx
 data/**/*.xlsx
+results/
+!loop/*.log
