@@ -63,7 +63,7 @@ Snapshot source: revalidated by direct query against the running `wow-api` DB co
 | `wow_parcels` | 882,697 | One latest parcel row per pin |
 | `wow_portfolios` | 658,936 | Portfolio groups |
 | `wow_indicators` | 882,697 | Current totals per pin |
-| `wow_indicatorhistory_monthly` | 6,404,544 | Monthly time series |
+| `wow_building_history` | not yet measured | Monthly totals, one row per building |
 
 ### Supplemental tables
 
@@ -73,7 +73,7 @@ Snapshot source: revalidated by direct query against the running `wow-api` DB co
 | `chi_tax_sale_scavenger` | 5,609 | Raw scavenger sale |
 | `chi_recorder_documents` | 511,173 | Raw recorder docs |
 | `chi_business_owners` | 327,443 | Raw business owners |
-| `chi_business_licenses` | 739,745 | Raw business licenses |
+| `chi_business_licenses` | 739,745 (incomplete download; see the runbook) | Raw business licenses |
 | `wow_tax_sale_summary` | 882,697 | Derived tax sale summary |
 | `wow_recorder_summary` | 882,697 | Derived recorder summary |
 | `wow_business_linkage_matches` | 194,258 | Match records |
@@ -116,9 +116,9 @@ Legend:
 |---|---|---|---|---|---|---|---|---|
 | Parcels | Cook County Socrata (`pabr-t5kh`) | `data/chi_parcels.csv` | `chi_parcels`, `wow_parcels`, `wow_portfolios` | Yes | Y | Y | Weekly or monthly | Key: `pin`, `pin10`; includes address/geo/class fields |
 | Owners | Cook County Socrata (`3723-97qp`) | `data/chi_owners.csv` | `chi_owners`, feeds `wow_parcels` + portfolio grouping | Yes | Y | Y | Monthly + annual full-history refresh | Key: `pin`; current prod scope is 2025-2026 only |
-| Permits | Chicago Socrata (`ydr8-5enu`) | `data/chi_permits.csv` | `chi_permits`, `wow_indicators`, `wow_indicatorhistory_monthly` | Yes | Y | Y | Weekly | Uses permit `pin_list` exploded against `pin10` |
-| Violations | Chicago Socrata (`22u3-xenr`) | `data/chi_violations.csv` | `chi_violations`, `wow_indicators`, `wow_indicatorhistory_monthly` | Yes | Y | Y | Weekly | Address-normalized join to parcel addresses |
-| 311 requests | Chicago Socrata (`v6vf-nfxy`) | `data/chi_311.csv` | `chi_311`, `wow_indicators`, `wow_indicatorhistory_monthly` | Yes | Y | Y | Weekly | Address-normalized join to parcel addresses |
+| Permits | Chicago Socrata (`ydr8-5enu`) | `data/chi_permits.csv` | `chi_permits`, `wow_indicators`, `wow_building_history` | Yes | Y | Y | Weekly | Uses permit `pin_list` exploded against `pin10` |
+| Violations | Chicago Socrata (`22u3-xenr`) | `data/chi_violations.csv` | `chi_violations`, `wow_indicators`, `wow_building_history` | Yes | Y | Y | Weekly | Address-normalized join to parcel addresses |
+| 311 requests | Chicago Socrata (`v6vf-nfxy`) | `data/chi_311.csv` | `chi_311`, `wow_indicators`, `wow_building_history` | Yes | Y | Y | Weekly | Address-normalized join to parcel addresses |
 | Foreclosed rental property | Chicago Socrata (`yhcw-iu53`) | `data/chi_foreclosed_rental_properties.csv` | `chi_foreclosed_rental_properties` | Planned/conditional | Partial (`/api/admin/data-coverage` + contact loaders) | N | Weekly or monthly | Property-address keyed targeted contact source; includes owner and notices-agent phone/email |
 | Geographies | Local/reference CSV | `data/chi_geographies.csv` | `chi_geographies` | Yes | N | N | As needed | Minimal current runtime usage; mostly legacy/support |
 
@@ -156,15 +156,24 @@ Legend:
 |---|---|---|---|
 | `GET /api/address/search` | `wow/sql/address_search.sql` | `wow_parcels` | Falls back to `wow/sql/address_search_fallback.sql` (`chi_parcels` + latest `chi_owners`) |
 | `GET /api/address` | `get_assoc_addrs_from_pin` (`sql/search_function_pin.sql`) | `wow_parcels`, `wow_indicators`, `wow_tax_sale_summary`, `wow_recorder_summary`, `wow_portfolios` | Falls back to `wow/sql/address_query_fallback.sql` |
-| `GET /api/address/overview-map` | `wow/sql/address_overview_map.sql` | `wow_parcels` | Returns empty result if WoW parcel tables missing |
-| `GET /api/address/nearby` | `wow/sql/address_nearby.sql` | `wow_parcels` | Returns empty result if WoW parcel tables missing |
-| `GET /api/owner/current` | `wow/sql/owner_current.sql` | `wow_parcels` | Returns empty result if WoW parcel tables missing |
+| `GET /api/address/overview-map` | `wow/sql/address_overview_map.sql` | `wow_parcels` | Returns 503 if WoW parcel tables missing |
+| `GET /api/address/nearby` | `wow/sql/address_nearby.sql` | `wow_parcels` | Returns 503 if WoW parcel tables missing |
+| `GET /api/owner/current` | `wow/sql/owner_current.sql` | `wow_parcels` | Returns 503 if WoW parcel tables missing |
 | `GET /api/address/buildinginfo` | `wow/sql/address_buildinginfo.sql` | `wow_parcels`, `wow_indicators`, `wow_tax_sale_summary`, `wow_recorder_summary` | Falls back to `wow/sql/address_query_fallback.sql` |
-| `GET /api/address/indicatorhistory?pin=` | `wow/sql/address_indicatorhistory_chi_with_ihs.sql` (or fallback to `..._chi.sql`) | `wow_indicatorhistory_monthly`, `wow_portfolios`, `chi_parcels`, `ihs_indicators` | If IHS tables missing, uses non-IHS timeline query |
+| `GET /api/address/indicatorhistory?pin=` | `wow/sql/address_indicatorhistory_chi_with_ihs.sql` (or fallback to `..._chi.sql`) | `wow_building_history`, `wow_portfolios`, `chi_parcels`, `ihs_indicators` | If IHS tables missing, uses non-IHS timeline query; returns 503 if WoW tables missing |
 | `GET /api/address/indicatorhistory?bbl=` | `wow/sql/address_indicatorhistory.sql` | NYC legacy tables | Legacy/NYC mode path |
 | `GET /api/address/aggregate` | `get_agg_info_from_pin` (`sql/agg_function.sql`) | `wow_parcels`, `wow_indicators`, `wow_portfolios` | No explicit fallback |
 | `GET /api/address/export` | `get_assoc_addrs_from_pin` (`sql/search_function_pin.sql`) | same as `/api/address` | No explicit fallback |
 | `GET /api/admin/data-coverage` | `wow.views.admin_data_coverage` | table existence/count checks across target datasets + `data_load_audit` | Reports missing/partial reasons explicitly; requires admin token |
+
+### How building counts work
+
+Violations and 311 requests are matched to parcels by street address, ignoring
+the unit (`wow_building_key`); permits are matched by 10-digit PIN. Every parcel
+in a building therefore shows the same counts. Portfolio totals take each
+building once, in `sql/agg_function.sql` and in
+`client/src/components/SummaryCalculation.ts`, which must stay in step. A permit
+that covers two buildings counts once for each.
 
 ### API fields sent but not strongly used in UI
 
@@ -308,7 +317,7 @@ docker exec wow-api python - <<'PY'
 import os, psycopg2
 conn = psycopg2.connect(os.environ['DATABASE_URL'])
 cur = conn.cursor()
-for t in ['chi_parcels','chi_owners','chi_permits','chi_violations','chi_311','wow_parcels','wow_indicators','wow_indicatorhistory_monthly','ihs_indicators','woodstock_mortgage_metadata','bor_search_results']:
+for t in ['chi_parcels','chi_owners','chi_permits','chi_violations','chi_311','wow_parcels','wow_indicators','wow_building_history','ihs_indicators','woodstock_mortgage_metadata','bor_search_results']:
     cur.execute('SELECT to_regclass(%s)', [t])
     e = cur.fetchone()[0] is not None
     if not e:

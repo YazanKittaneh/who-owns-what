@@ -1,6 +1,4 @@
-DROP TABLE IF EXISTS chi_recorder_documents;
-
-CREATE TABLE chi_recorder_documents (
+CREATE TABLE IF NOT EXISTS chi_recorder_documents (
     pin text,
     document_number text,
     document_type text,
@@ -14,6 +12,6 @@ CREATE TABLE chi_recorder_documents (
     location text
 );
 
-CREATE INDEX ON chi_recorder_documents (pin);
-CREATE INDEX ON chi_recorder_documents (document_type);
-CREATE INDEX ON chi_recorder_documents (recorded_date);
+CREATE INDEX IF NOT EXISTS chi_recorder_documents_pin_idx ON chi_recorder_documents (pin);
+CREATE INDEX IF NOT EXISTS chi_recorder_documents_document_type_idx ON chi_recorder_documents (document_type);
+CREATE INDEX IF NOT EXISTS chi_recorder_documents_recorded_date_idx ON chi_recorder_documents (recorded_date);

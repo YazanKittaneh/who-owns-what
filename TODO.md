@@ -92,8 +92,6 @@ PropStream export work.
 - [ ] **Review and rationalize `chi_geographies` usage**
   - Still needed. `who-owns-what.yml` still depends on `chi_geographies`, while
     current IHS runtime SQL uses `chi_parcels.chicago_community_area_name`.
-  - `sql/create_ihs_integration.sql` still contains the stale
-    `chi_geographies.pin10` join path.
   - Decide whether `chi_geographies` remains required or can be removed from
     runtime dependencies.
 
@@ -245,8 +243,7 @@ PropStream export work.
     evolve.
 
 - [ ] **Retire or fix stale SQL artifacts not used in runtime path**
-  - Still needed. `sql/create_ihs_integration.sql` still conflicts with the
-    current working IHS runtime query.
+  - Partly done: the unused `create_ihs_integration.sql` is gone.
   - Clearly mark experimental vs production SQL.
 
 ## P2 - Storage and Backup Automation
@@ -266,7 +263,7 @@ PropStream export work.
 ## P3 - Performance and Scale
 
 - [ ] **Tune high-volume table indexes and vacuum strategy**
-  - Focus on `chi_311`, `chi_violations`, `wow_indicatorhistory_monthly`, and
+  - Focus on `chi_311`, `chi_violations`, `wow_building_history`, and
     any new contact/entity tables after backfills.
 
 - [ ] **Reduce full-table rebuild cost where possible**

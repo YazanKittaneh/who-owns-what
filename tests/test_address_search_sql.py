@@ -22,10 +22,14 @@ class TestAddressSearchSql:
 
     def search_fallback(self, db, query):
         with db.cursor() as cur:
-            cur.execute((SQL_DIR / "address_search_fallback.sql").read_text(), {"q": query})
+            cur.execute(
+                (SQL_DIR / "address_search_fallback.sql").read_text(), {"q": query}
+            )
             return cur.fetchall()
 
-    def load_search_data(self, nycdb_ctx, include_state_address=True, build_wow_parcels=True):
+    def load_search_data(
+        self, nycdb_ctx, include_state_address=True, build_wow_parcels=True
+    ):
         parcels = [
             ChiParcels(
                 pin=WABASH_2460_PIN,
@@ -129,8 +133,8 @@ class TestAddressSearchSql:
 
         nycdb_ctx.write_csv("chi_parcels.csv", parcels)
         nycdb_ctx.write_csv("chi_owners.csv", owners)
-        nycdb_ctx.builder.ensure_dataset("chi_parcels", force_refresh=True)
-        nycdb_ctx.builder.ensure_dataset("chi_owners", force_refresh=True)
+        nycdb_ctx.builder.ensure_dataset("chi_parcels")
+        nycdb_ctx.builder.ensure_dataset("chi_owners")
         if build_wow_parcels:
             nycdb_ctx.builder.run_sql_file(ROOT_SQL_DIR / "create_parcels_table.sql")
 

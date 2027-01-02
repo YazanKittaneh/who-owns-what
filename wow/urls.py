@@ -6,6 +6,7 @@ app_name = "wow"
 
 urlpatterns = [
     path("health/", views.health_check, name="health_check"),
+    path("health/data/", views.data_health_check, name="data_health_check"),
     path("admin/data-coverage", views.admin_data_coverage, name="admin_data_coverage"),
     path(
         "admin/contact-coverage",

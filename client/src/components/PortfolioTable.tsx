@@ -281,7 +281,7 @@ const PortfolioTableWithoutI18n = React.memo((props: PortfolioTableProps) => {
                   sortContactsByImportance
                 );
 
-              if (!contacts) return "";
+              if (!contacts?.length) return "";
 
               const contactWords = contacts[0][0].trim().split(/\s+/) || [contacts[0][0]];
 
@@ -319,7 +319,8 @@ const PortfolioTableWithoutI18n = React.memo((props: PortfolioTableProps) => {
         footer: (props) => props.column.id,
         columns: [
           {
-            accessorKey: "totalcomplaints",
+            accessorFn: (row) => row.requests_311_total ?? row.totalcomplaints,
+            id: "requests_311_total",
             header: i18n._(t`Total`),
             cell: (info) => info.getValue() ?? null,
             footer: (props) => props.column.id,
@@ -352,7 +353,8 @@ const PortfolioTableWithoutI18n = React.memo((props: PortfolioTableProps) => {
         footer: (props) => props.column.id,
         columns: [
           {
-            accessorKey: "openviolations",
+            accessorFn: (row) => row.violations_open ?? row.openviolations,
+            id: "violations_open",
             header: i18n._(t`Open`),
             cell: (info) => info.getValue() ?? null,
             footer: (props) => props.column.id,
@@ -360,7 +362,8 @@ const PortfolioTableWithoutI18n = React.memo((props: PortfolioTableProps) => {
             size: "auto",
           },
           {
-            accessorKey: "totalviolations",
+            accessorFn: (row) => row.violations_total ?? row.totalviolations,
+            id: "violations_total",
             header: i18n._(t`Total`),
             cell: (info) => info.getValue() ?? null,
             footer: (props) => props.column.id,
@@ -460,7 +463,6 @@ const PortfolioTableWithoutI18n = React.memo((props: PortfolioTableProps) => {
 
   React.useEffect(() => {
     const {
-      rsunitslatest,
       taxSaleHistory,
       recorderHistory,
       foreclosureDocs,
@@ -468,7 +470,6 @@ const PortfolioTableWithoutI18n = React.memo((props: PortfolioTableProps) => {
       unitsres,
       zip,
     } = filterSelections;
-    table.getColumn("rsunitslatest").setFilterValue(rsunitslatest);
     table.getColumn("tax_sale_event_count").setFilterValue(taxSaleHistory);
     table.getColumn("recorder_doc_count").setFilterValue(recorderHistory);
     table.getColumn("foreclosure_doc_count").setFilterValue(foreclosureDocs);
@@ -693,12 +694,6 @@ function formatCurrency(x: number | null | undefined): string | null {
 export function isPartOfGroupSale(saleId: string, addrs: AddressRecord[]) {
   const addrsWithMatchingSale = addrs.filter((addr) => addr.lastsaleacrisid === saleId);
   return addrsWithMatchingSale.length > 1;
-}
-
-function formatAbatementStartYear(year: number | null | undefined, i18n: I18nLike) {
-  const thisYear = new Date().getFullYear();
-  if (!year) return null;
-  return year > thisYear ? i18n._(t`Starts ${year}`) : i18n._(t`Since ${year}`);
 }
 
 function findMostCommonType(complaints: HpdComplaintCount[] | null | undefined) {

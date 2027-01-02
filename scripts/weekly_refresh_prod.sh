@@ -7,10 +7,12 @@ REPO_DIR=/root/who-owns-what
 DATA_DIR="$REPO_DIR/data"
 STAGE_DIR="$DATA_DIR/weekly-refresh-staging"
 ARCHIVE_DIR="$DATA_DIR/pre-weekly-refresh-latest"
-COMPOSE="docker compose -f $REPO_DIR/docker-compose.prod.yml --profile with-cloudflare"
 DATASETS="chi_parcels chi_owners chi_permits chi_violations chi_311"
 
 echo "[$(date -u +%Y-%m-%dT%H:%M:%SZ)] weekly refresh start"
+
+# Ask before downloading anything or moving the current files.
+sh "$REPO_DIR/scripts/load_prod_data.sh" --can-refresh
 
 mkdir -p "$STAGE_DIR"
 
@@ -32,13 +34,7 @@ for dataset in $DATASETS; do
     mv "$STAGE_DIR/$dataset.csv" "$DATA_DIR/"
 done
 
-$COMPOSE exec -T db psql -U wow -d wow -c 'CREATE EXTENSION IF NOT EXISTS pg_trgm;'
-$COMPOSE run --rm -T -v "$DATA_DIR:/app/data" api python dbtool.py builddb --update
-
-if [ -d "$DATA_DIR/supplemental-20260329" ]; then
-    $COMPOSE run --rm -T -v "$REPO_DIR:/app" api \
-        python scripts/load_supplemental_data.py --data-dir data/supplemental-20260329 --summaries-only
-fi
+sh "$REPO_DIR/scripts/load_prod_data.sh" "$DATA_DIR"
 
 rm -f "$STAGE_DIR"/*.progress "$STAGE_DIR"/*.tmp
 

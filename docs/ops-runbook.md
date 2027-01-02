@@ -48,26 +48,50 @@ python scripts/fetch_chi_data.py --datasets chi_owners --chi-owners-years all --
 
 The fetcher warns when you request `all` years or large bounded ranges. Prefer bounded ranges first and use `--resume` for interrupted backfills.
 
-### 2. Rebuild core DB objects
+### 2. Load everything into production
+
+Run on the production host, after the release that contains the script:
 
 ```bash
-docker compose -f docker-compose.prod.yml --profile with-cloudflare run --rm -T \
-  -v "$PWD/data:/app/data" \
-  api python dbtool.py builddb --update
+sh scripts/load_prod_data.sh --first-load /root/who-owns-what/data  # an empty database
+sh scripts/load_prod_data.sh /root/who-owns-what/data               # later refreshes
 ```
+
+It fills the database that the running `who-owns-what-prod` API uses, then checks
+`/api/health/data/`. Set `WOW_PROJECT` to use it on another stack. Sections 3 and
+4 are only for loading one package by itself. A weekly refresh is refused until a
+first load has finished; after an interrupted one, run `--first-load` again.
+
+The property page, the API and the CSV download show a property owner's mailing
+address, from the assessor's public record. For a person it is often their home. The
+site's owner decided on 2027-01-01 to keep showing it.
+
+The first load needs a complete business licence file. The copy downloaded on
+2026-03-30 stops partway (739,745 of 1,192,014 rows), and the loader refuses it.
+Replace it first. This also keeps the city's own row count beside the file, which the
+loader checks; the old file stays if the download fails:
+
+```bash
+sh scripts/fetch_business_licenses.sh /root/who-owns-what/data/supplemental-20260329
+```
+
+A missing, empty or cut-off CSV leaves the existing table alone. So does a core file
+with less than a third of the current rows, and a supplemental file with fewer rows
+than its table has or than its source listed (`source_rows` in the loaders, or more when a `.rows` file beside it says so). Set `WOW_ALLOW_SHRINK=1` to
+load one anyway.
 
 This rebuilds the objects defined by `who-owns-what.yml`, including:
 
 - `wow_parcels`
 - `wow_portfolios`
 - `wow_indicators`
-- `wow_indicatorhistory_monthly`
+- `wow_building_history`
 - SQL functions used by the address APIs
 
 ### 3. Load supplemental package
 
 ```bash
-docker compose -f docker-compose.prod.yml --profile with-cloudflare run --rm -T \
+docker compose --project-name who-owns-what-prod -f docker-compose.prod.yml --profile with-cloudflare run --rm -T \
   -v "$PWD/data:/app/data" \
   api python scripts/load_supplemental_data.py --data-dir data/supplemental-20260329
 ```
@@ -79,7 +103,7 @@ python scripts/fetch_source_expansion.py --output-dir data/supplemental-20260331
 python scripts/parse_ihs_html.py
 python scripts/extract_woodstock_metadata.py
 python scripts/scrape_bor_decisions.py
-docker compose -f docker-compose.prod.yml --profile with-cloudflare run --rm -T \
+docker compose --project-name who-owns-what-prod -f docker-compose.prod.yml --profile with-cloudflare run --rm -T \
   -v "$PWD/data:/app/data" \
   api python scripts/load_source_expansion.py --data-dir data/supplemental-20260331
 ```
@@ -107,7 +131,8 @@ yarn --cwd client prettier:check
 ### Runtime smoke checks
 
 ```bash
-curl http://127.0.0.1:8000/api/health/
+curl http://127.0.0.1:8000/api/health/        # the app can reach its database
+curl -i http://127.0.0.1:8000/api/health/data/  # 200 when data is loaded, 503 lists what is missing
 curl 'http://127.0.0.1:8000/api/address/search?q=118%20n%20clark'
 curl 'http://127.0.0.1:8000/api/address?pin=<PIN_FROM_SEARCH>'
 curl 'http://127.0.0.1:8000/api/address/indicatorhistory?pin=<PIN_FROM_SEARCH>'
@@ -130,6 +155,18 @@ curl -H "Authorization: Token $ADMIN_API_TOKEN" http://127.0.0.1:8000/api/admin/
 - Inspect the newest `data_load_audit` rows and confirm the latest `run_id` includes the expected core, supplemental, and expansion loader batches.
 - Cross-check staged files in `data/` and `data/supplemental-*` with the refresh run you just executed.
 - For IHS, verify that `wow/sql/address_indicatorhistory_chi_with_ihs.sql` is still the active Chicago timeline path.
+
+## How To Roll Back A Release
+
+Revert the merge on `master` and let the deploy run. Do not just start the previous
+image: the compose file gives the API settings that only the matching code knows.
+Data loaded since then stays. A release from before `wow_building_history` answers
+503 for timelines until its own table is rebuilt, which takes a while:
+
+```bash
+docker exec -i who-owns-what-prod-db-1 sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" "$POSTGRES_DB"' \
+  < sql/create_indicatorhistory_table.sql  # from the reverted checkout
+```
 
 ## Recovery Steps
 
@@ -172,20 +209,20 @@ curl -H "Authorization: Token $ADMIN_API_TOKEN" http://127.0.0.1:8000/api/admin/
 ## Production Docker Commands
 
 ```bash
-docker compose -f docker-compose.prod.yml --profile with-cloudflare exec -T db \
+docker compose --project-name who-owns-what-prod -f docker-compose.prod.yml --profile with-cloudflare exec -T db \
   psql -U wow -d wow -c 'CREATE EXTENSION IF NOT EXISTS pg_trgm;'
 
-docker compose -f docker-compose.prod.yml --profile with-cloudflare run --rm -T \
+docker compose --project-name who-owns-what-prod -f docker-compose.prod.yml --profile with-cloudflare run --rm -T \
   -v "$PWD/data:/app/data" \
   api \
   python dbtool.py builddb --update
 
-docker compose -f docker-compose.prod.yml --profile with-cloudflare run --rm -T \
+docker compose --project-name who-owns-what-prod -f docker-compose.prod.yml --profile with-cloudflare run --rm -T \
   -v "$PWD/data:/app/data" \
   api \
   python scripts/load_supplemental_data.py --data-dir data/supplemental-20260329
 
-docker compose -f docker-compose.prod.yml --profile with-cloudflare run --rm -T \
+docker compose --project-name who-owns-what-prod -f docker-compose.prod.yml --profile with-cloudflare run --rm -T \
   -v "$PWD/data:/app/data" \
   api \
   python scripts/load_source_expansion.py --data-dir data/supplemental-20260331
@@ -193,5 +230,5 @@ docker compose -f docker-compose.prod.yml --profile with-cloudflare run --rm -T 
 
 ## Notes
 
-- The current health endpoint is `/api/health/`, not `/health/`.
+- The current health endpoint is `/api/health/`, not `/health/`. Containers and deploys use it, so it stays green on an empty database. Point uptime monitoring at `/api/health/data/`.
 - This task does not change data placement, backup paths, or retention behavior, so `docs/data-storage-map.md` did not require an update.

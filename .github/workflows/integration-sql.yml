@@ -10,7 +10,8 @@ on:
 
 jobs:
   sql:
-    runs-on: ubuntu-latest
+    runs-on: wow-ci
+    timeout-minutes: 30
     permissions:
       contents: read
     services:

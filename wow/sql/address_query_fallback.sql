@@ -34,8 +34,8 @@ latest_owners AS (
 )
 SELECT
     p.pin,
-    substring(o.prop_address_full from '^(\\d+[A-Za-z]?)') AS housenumber,
-    nullif(regexp_replace(coalesce(o.prop_address_full, ''), '^\\s*\\d+[A-Za-z]?\\s+', ''), '') AS streetname,
+    substring(o.prop_address_full from '^([0-9]+[A-Za-z]?)') AS housenumber,
+    nullif(regexp_replace(coalesce(o.prop_address_full, ''), '^\s*[0-9]+[A-Za-z]?\s+', ''), '') AS streetname,
     o.prop_address_full AS address,
     o.prop_address_city_name AS city,
     o.prop_address_state AS state,

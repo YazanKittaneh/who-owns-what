@@ -1,3 +1,7 @@
+# Runs on wow-ci: a virtual machine used only for this repository's checks, with
+# no credentials and no access to private networks. This repository is public, so
+# checks must never use the deploy runner (label: production). Pull requests from
+# outside contributors wait for a maintainer's approval before they run.
 name: CI
 
 env:
@@ -5,19 +9,23 @@ env:
 
 on:
   pull_request:
-    branches:
-      - develop
-      - main
-      - master
   push:
     branches:
       - develop
       - main
       - master
+    # The loop's notes (loop/LOOP.md) change nothing that is tested.
+    paths-ignore:
+      - 'loop/intents/**'
+      - 'loop/tickets/**'
+      - 'loop/suggestions.md'
+      - 'loop/*.log'
+      - 'loop/mode'
 
 jobs:
   backend:
-    runs-on: ubuntu-latest
+    runs-on: wow-ci
+    timeout-minutes: 30
     permissions:
       contents: read
     services:
@@ -53,8 +61,21 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements-dev.txt
 
+      - name: Check formatting (black)
+        run: black --check .
+
+      - name: Lint (flake8)
+        run: flake8
+
+      - name: Type-check (mypy)
+        run: mypy .
+        env:
+          SECRET_KEY: ci-secret-key
+
       - name: Run backend tests
-        run: pytest tests --ignore=tests/test_sql.py
+        # wow/tests/test_milestone1.py stubs DB access, so it runs anywhere;
+        # the rest of wow/tests needs a fully built test DB (see conftest).
+        run: pytest tests wow/tests/test_milestone1.py --ignore=tests/test_sql.py --junitxml=results/core.xml
         env:
           SECRET_KEY: ci-secret-key
           ALERTS_API_TOKEN: ci-alerts-token
@@ -63,8 +84,57 @@ jobs:
           DATABASE_URL: postgres://wow:wow@127.0.0.1:5432/wow
           TEST_DATABASE_URL: postgres://wow:wow@127.0.0.1:5432/wow_test
 
+      # The nightly SQL Integration workflow runs these too, but GitHub switches
+      # scheduled workflows off when a repository is quiet.
+      - name: Run SQL integration tests
+        run: pytest tests/test_sql.py --junitxml=results/sql.xml
+        env:
+          SECRET_KEY: ci-secret-key
+          ALERTS_API_TOKEN: ci-alerts-token
+          SIGNATURE_API_TOKEN: ci-signature-token
+          ADMIN_API_TOKEN: ci-admin-token
+          DATABASE_URL: postgres://wow:wow@127.0.0.1:5432/wow
+          TEST_DATABASE_URL: postgres://wow:wow@127.0.0.1:5432/wow_test
+
+      - name: Keep the results for the score
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-results
+          path: results
+          retention-days: 7
+
+  # Production builds these two images only after a merge to master. Building them
+  # here first means a broken image blocks the release instead of the live site.
+  images:
+    if: github.base_ref == 'master' || github.base_ref == 'main'
+    runs-on: wow-ci
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6.0.2
+
+      - name: Build the production images
+        run: |
+          docker build --pull -f Dockerfile.prod -t wow-api:check .
+          docker build --pull -f client/Dockerfile.prod --build-arg BUILD_GIT_SHA=$GITHUB_SHA -t wow-frontend:check .
+
+      - name: Check that they contain a working app
+        run: |
+          docker run --rm wow-frontend:check sh -c 'grep -Eq "/static/js/main\.[^\"]+\.js" /usr/share/nginx/html/index.html && nginx -t'
+          docker run --rm -e SECRET_KEY=check -e ALERTS_API_TOKEN=a -e SIGNATURE_API_TOKEN=b -e DATABASE_URL=postgres://x:x@127.0.0.1/x wow-api:check python manage.py check
+
+      - name: Remove them
+        if: always()
+        run: |
+          docker image rm -f wow-api:check wow-frontend:check || true
+          docker builder prune -af > /dev/null
+
   frontend:
-    runs-on: ubuntu-latest
+    runs-on: wow-ci
+    timeout-minutes: 30
     permissions:
       contents: read
 
@@ -83,16 +153,75 @@ jobs:
         working-directory: client
         run: yarn install --frozen-lockfile
 
+      # NOTE: yarn test is not run here yet — the CRA 4 jest toolchain is
+      # broken by dependency drift (bundled Babel 7.12 vs plugins requiring
+      # 7.22). Restore a test step as part of the toolchain migration
+      # tracked in issue #20.
       - name: Build frontend
         working-directory: client
         run: yarn build
         env:
           BUILD_GIT_SHA: ${{ github.sha }}
           NODE_OPTIONS: --openssl-legacy-provider
-          TSC_COMPILE_ON_ERROR: 'true'
-          REACT_APP_API_BASE_URL: https://wow-api.yazan.io
-          REACT_APP_STREETVIEW_API_KEY: ${{ secrets.REACT_APP_STREETVIEW_API_KEY }}
-          REACT_APP_AMPLITUDE_API_KEY: ${{ secrets.REACT_APP_AMPLITUDE_API_KEY }}
-          REACT_APP_ROLLBAR_ACCESS_TOKEN: ${{ secrets.REACT_APP_ROLLBAR_ACCESS_TOKEN }}
-          REACT_APP_ALGOLIA_APP_ID: ${{ secrets.REACT_APP_ALGOLIA_APP_ID }}
-          REACT_APP_ALGOLIA_SEARCH_KEY: ${{ secrets.REACT_APP_ALGOLIA_SEARCH_KEY }}
+          # Same origin, so that the browser checks below can answer its requests.
+          REACT_APP_API_BASE_URL: ''
+
+      # Opens the main pages in Chromium against invented API responses.
+      - name: Open the main pages
+        working-directory: client/smoke
+        shell: bash # fails when the checks fail, although tee succeeds
+        run: |
+          npm ci
+          npx playwright install --with-deps --only-shell chromium
+          SCREENSHOTS=screenshots npm run -s smoke | tee smoke-results.txt
+
+      - name: Keep the results for the score
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-results
+          path: |
+            client/smoke/smoke-results.txt
+            client/smoke/screenshots
+          retention-days: 7
+
+      - name: Check formatting (prettier)
+        if: ${{ !cancelled() }}
+        working-directory: client
+        run: yarn prettier:check
+
+      - name: Type-check (tsc)
+        if: ${{ !cancelled() }}
+        working-directory: client
+        run: yarn typecheck
+
+  # How many of the loop's jobs pass (loop/LOOP.md). Fails when one that used to
+  # pass no longer does, or when a PR takes its cases off the list.
+  score:
+    needs: [backend, frontend]
+    if: always() && needs.backend.result != 'cancelled' && needs.frontend.result != 'cancelled'
+    runs-on: wow-ci
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6.0.2
+        with:
+          fetch-depth: 2 # a PR is checked out merged; its first parent is the base
+
+      - name: Collect the results
+        uses: actions/download-artifact@v4
+        with:
+          path: results
+
+      - name: Score
+        run: |
+          set --
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] && git cat-file -e HEAD^1:loop/jobs.json; then
+            git show HEAD^1:loop/jobs.json > base-jobs.json
+            set -- --base base-jobs.json
+          fi
+          python3 loop/score.py "$@" \
+            --junit results/backend-results/core.xml results/backend-results/sql.xml \
+            --smoke results/browser-results/smoke-results.txt

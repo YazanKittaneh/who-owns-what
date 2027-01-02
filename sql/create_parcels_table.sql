@@ -1,4 +1,47 @@
 CREATE EXTENSION IF NOT EXISTS postgis;
+CREATE EXTENSION IF NOT EXISTS pg_trgm;
+
+-- Address key shared by parcels, violations and 311 requests, so that every
+-- condo unit in a building matches the events recorded against its street
+-- address. Steps, innermost first: tidy case, punctuation and spacing; drop a
+-- marked unit ("APT 3", "#3"); drop a bare unit after the street type ("ST 5A");
+-- shorten a spelled-out street type.
+--
+-- Suffix words need a word boundary (or a digit, as in "APT3B"): without it
+-- "FL" would swallow FLOURNOY and "STE" would swallow STEWART. A bare unit must
+-- contain a digit, so that lettered streets such as AVENUE L stay distinct.
+CREATE OR REPLACE FUNCTION wow_building_key(_address text)
+RETURNS text AS $$
+    SELECT nullif(
+        CASE substring(street from '\S+$')
+            WHEN 'STREET' THEN regexp_replace(street, 'STREET$', 'ST')
+            WHEN 'AVENUE' THEN regexp_replace(street, 'AVENUE$', 'AVE')
+            WHEN 'BOULEVARD' THEN regexp_replace(street, 'BOULEVARD$', 'BLVD')
+            WHEN 'PLACE' THEN regexp_replace(street, 'PLACE$', 'PL')
+            WHEN 'ROAD' THEN regexp_replace(street, 'ROAD$', 'RD')
+            WHEN 'DRIVE' THEN regexp_replace(street, 'DRIVE$', 'DR')
+            WHEN 'COURT' THEN regexp_replace(street, 'COURT$', 'CT')
+            WHEN 'PARKWAY' THEN regexp_replace(street, 'PARKWAY$', 'PKWY')
+            WHEN 'TERRACE' THEN regexp_replace(street, 'TERRACE$', 'TER')
+            ELSE street
+        END,
+        ''
+    )
+    FROM (
+        SELECT trim(regexp_replace(
+            regexp_replace(
+                regexp_replace(
+                    trim(translate(replace(upper(coalesce(_address, '')), '#', ' #'), '.,', '  ')),
+                    '\s+', ' ', 'g'
+                ),
+                '\s(#|(APT|UNIT|SUITE|STE|FL|FLOOR|RM|ROOM|PH)(\M|\d)|P-?\d).*$',
+                ''
+            ),
+            '(\s(ST|STREET|AVE|AVENUE|BLVD|BOULEVARD|PL|PLACE|RD|ROAD|DR|DRIVE|CT|COURT|PKWY|PARKWAY|TER|TERRACE))\s(\d\w*|[A-Z]\d+)$',
+            '\1'
+        )) AS street
+    ) AS tidy;
+$$ LANGUAGE SQL IMMUTABLE PARALLEL SAFE;
 
 DROP TABLE IF EXISTS wow_parcels CASCADE;
 
@@ -75,13 +118,16 @@ SELECT
     p.ward_num AS ward,
     p.chicago_community_area_name AS community_area,
     p.census_tract_geoid AS census_tract,
-    p.pin10
+    p.pin10,
+    wow_building_key(p.prop_address_full) AS building_key
 FROM parcels_with_owner AS p;
 
 CREATE INDEX ON wow_parcels (pin);
 CREATE INDEX ON wow_parcels (owner_id);
 CREATE INDEX ON wow_parcels (zip);
 CREATE INDEX ON wow_parcels (ward);
+CREATE INDEX ON wow_parcels (pin10);
+CREATE INDEX ON wow_parcels (building_key);
 CREATE INDEX ON wow_parcels (community_area);
 CREATE INDEX IF NOT EXISTS wow_parcels_address_trgm_idx ON wow_parcels USING GIN (address gin_trgm_ops);
 CREATE INDEX IF NOT EXISTS wow_parcels_address_lower_prefix_idx
@@ -95,3 +141,6 @@ CREATE INDEX IF NOT EXISTS wow_parcels_fulladdr_lower_prefix_idx
         (coalesce(lower(housenumber), '') || ' ' || coalesce(lower(streetname), '')) text_pattern_ops
     );
 CREATE INDEX IF NOT EXISTS wow_parcels_geog_idx ON wow_parcels USING GIST (geog);
+
+-- The count queries that run next join on this table and plan badly without stats.
+ANALYZE wow_parcels;

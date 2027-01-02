@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React from "react";
 import { Helmet } from "react-helmet";
 import { t } from "@lingui/macro";
 import { withI18n, withI18nProps } from "@lingui/react";
@@ -25,40 +25,9 @@ const Page = withI18n()((props: PageProps & withI18nProps) => {
   const title = props.title && helpers.titleCase(props.title.trim());
   const fullTitle = title ? `${title} | ${i18n._(t`Who owns what`)}` : i18n._(t`Who owns what`);
 
-  /**
-   * Google Tag Manager reports the title of the landing page when it
-   * initializes, but because we only render the <title> on the client-side
-   * via React, we need to wait until it's rendered before we initialize
-   * GTM.
-   *
-   * This inserts the GTM script tag on mount, which is assumed to also
-   * be when the <title> tag should be set. This should ensure that
-   * GTM reports the correct landing page title.
-   */
-  const [gtmId, setGtmId] = useState("");
-  useEffect(() => {
-    // This <meta> tag is set in our index.html.
-    const metaEl = document.querySelector('meta[name="jf-gtm-id"]');
-    const metaGtmId = metaEl && metaEl.getAttribute("content");
-    if (metaGtmId) {
-      setGtmId(metaGtmId);
-    }
-  }, []);
-
   return (
     <>
-      <Helmet
-        script={
-          gtmId
-            ? [
-                {
-                  src: `https://www.googletagmanager.com/gtag/js?id=${gtmId}`,
-                  type: "text/javascript",
-                },
-              ]
-            : []
-        }
-      >
+      <Helmet>
         <title>{fullTitle}</title>
         <meta property="og:title" content={title} />
         <meta name="twitter:title" content={title} />

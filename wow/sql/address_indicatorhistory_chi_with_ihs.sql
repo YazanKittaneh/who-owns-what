@@ -12,6 +12,18 @@ portfolio_community_area AS (
     JOIN chi_parcels p ON p.pin = pp.pin
     WHERE p.chicago_community_area_name IS NOT NULL
 ),
+buildings AS (
+    -- Each building once, however many of its units the portfolio holds.
+    SELECT 'permit:' || p.pin10 AS building
+    FROM wow_parcels AS p
+    JOIN portfolio_pins USING (pin)
+    WHERE p.pin10 <> ''
+    UNION
+    SELECT 'address:' || p.building_key
+    FROM wow_parcels AS p
+    JOIN portfolio_pins USING (pin)
+    WHERE p.building_key IS NOT NULL
+),
 history AS (
     SELECT
         month,
@@ -19,8 +31,8 @@ history AS (
         sum(violations_total)::int AS violations_total,
         sum(violations_open)::int AS violations_open,
         sum(service_requests_total)::int AS service_requests_total
-    FROM wow_indicatorhistory_monthly
-    WHERE pin = ANY(SELECT pin FROM portfolio_pins)
+    FROM wow_building_history
+    JOIN buildings USING (building)
     GROUP BY month
 ),
 first_month AS (
