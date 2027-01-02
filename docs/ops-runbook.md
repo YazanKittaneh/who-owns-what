@@ -62,10 +62,9 @@ It fills the database that the running `who-owns-what-prod` API uses, then check
 4 are only for loading one package by itself. A weekly refresh is refused until a
 first load has finished; after an interrupted one, run `--first-load` again.
 
-**Before production gets its data, the owner decides what the site shows of a
-property owner's mailing address.** It comes from the assessor's public record, and
-for a person it is often their home. Today the property page, the API and the CSV
-download all show it.
+The property page, the API and the CSV download show a property owner's mailing
+address, from the assessor's public record. For a person it is often their home. The
+site's owner decided on 2027-01-01 to keep showing it.
 
 The first load needs a complete business licence file. The copy downloaded on
 2026-03-30 stops partway (739,745 of 1,192,014 rows), and the loader refuses it.

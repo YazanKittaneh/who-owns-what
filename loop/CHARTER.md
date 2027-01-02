@@ -25,13 +25,15 @@ tools (Find owners, saved lists, exports) keep working but get no new features.
 - Paid data or paid services.
 - Other cities.
 
-**Open, for Yazan** (question 2 before production gets its data, question 1 before
-the loop starts)
+**Decided by Yazan on 2027-01-01**
 
-1. Tenants and neighbors first, as proposed here, or owner prospecting first?
-2. Property pages show the owner's mailing address from the assessor's public
-   record. For a person, that is often their home. Keep it, show it only for
-   companies, or show only the city? It is on the page, in the API's answers and in
-   the CSV download, so the rule has to hold in all three, with a test for each.
-3. Should search engines be able to list property pages? Today nothing invites them.
+1. The site is for Yazan's own use, and it is designed for tenants and neighbors.
+2. The owner's mailing address, from the assessor's public record, stays on the
+   property page, in the API's answers and in the CSV download, for people and for
+   companies.
+
+**Open, for Yazan**
+
+3. Should search engines be able to list property pages? Today nothing invites them,
+   and nothing stops them.
 4. Where does a preview run? It needs a place of its own, with invented data.

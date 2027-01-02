@@ -30,4 +30,4 @@ tickets: []
 
 **Leashed: what is public about people (line 1).**
 
-**Open question (his):** Should search engines list property pages? And owner pages? Recommended: property pages later, owner pages never.
+**Open question (his):** Should search engines list property pages? And owner pages? Recommended: neither for now. The site is for Yazan's own use, and its pages show owners' mailing addresses (charter, decisions 1 and 2).
