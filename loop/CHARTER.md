@@ -6,8 +6,9 @@
 building, what else that owner has, and how those buildings are kept, from public
 records they can check for themselves.
 
-**Who it serves first:** tenants, neighbors and organizers. The owner-finding
-tools (Find owners, saved lists, exports) keep working but get no new features.
+**Who it is for:** Yazan's own use, designed around what tenants and neighbors need.
+The owner-finding tools (Find owners, saved lists, exports) keep working but get no
+new features.
 
 **What makes it good**
 
@@ -34,6 +35,6 @@ tools (Find owners, saved lists, exports) keep working but get no new features.
 
 **Open, for Yazan**
 
-3. Should search engines be able to list property pages? Today nothing invites them,
-   and nothing stops them.
+3. Should search engines be able to list property pages? Today nothing invites them.
+   `robots.txt` lets them open those pages but not `/api/`, where the details come from.
 4. Where does a preview run? It needs a place of its own, with invented data.
