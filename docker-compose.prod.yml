@@ -49,8 +49,8 @@ services:
       - ADMIN_API_TOKEN=${ADMIN_API_TOKEN:-}
       - ROLLBAR_ACCESS_TOKEN=${ROLLBAR_ACCESS_TOKEN}
       - ALLOWED_HOSTS=${ALLOWED_HOSTS:-*}
-      - DJANGO_CACHE_BACKEND=django.core.cache.backends.redis.RedisCache
-      - DJANGO_CACHE_LOCATION=redis://redis:6379/1
+      - DJANGO_CACHE_BACKEND=project.cache.RateLimitCache
+      - DJANGO_CACHE_LOCATION=redis://redis:6379/1?socket_connect_timeout=1&socket_timeout=1
     env_file:
       - .env
     depends_on:

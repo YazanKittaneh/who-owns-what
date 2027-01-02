@@ -1,6 +1,4 @@
-DROP TABLE IF EXISTS woodstock_mortgage_metadata;
-
-CREATE TABLE woodstock_mortgage_metadata (
+CREATE TABLE IF NOT EXISTS woodstock_mortgage_metadata (
     filename text,
     year text,
     sheet_name text,
@@ -13,4 +11,4 @@ CREATE TABLE woodstock_mortgage_metadata (
 -- For now we just store the metadata since the files are very large
 -- and would need selective column extraction
 
-CREATE INDEX ON woodstock_mortgage_metadata (year);
+CREATE INDEX IF NOT EXISTS woodstock_mortgage_metadata_year_idx ON woodstock_mortgage_metadata (year);

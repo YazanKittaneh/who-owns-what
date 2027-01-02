@@ -1,7 +1,4 @@
-DROP TABLE IF EXISTS chi_tax_sale_annual;
-DROP TABLE IF EXISTS chi_tax_sale_scavenger;
-
-CREATE TABLE chi_tax_sale_annual (
+CREATE TABLE IF NOT EXISTS chi_tax_sale_annual (
     tax_sale_year text,
     pin text,
     classification text,
@@ -18,7 +15,7 @@ CREATE TABLE chi_tax_sale_annual (
     location_1 text
 );
 
-CREATE TABLE chi_tax_sale_scavenger (
+CREATE TABLE IF NOT EXISTS chi_tax_sale_scavenger (
     tax_sale_year text,
     pin text,
     from_year text,
@@ -32,7 +29,7 @@ CREATE TABLE chi_tax_sale_scavenger (
     location_1 text
 );
 
-CREATE INDEX ON chi_tax_sale_annual (pin);
-CREATE INDEX ON chi_tax_sale_scavenger (pin);
-CREATE INDEX ON chi_tax_sale_annual (tax_sale_year);
-CREATE INDEX ON chi_tax_sale_scavenger (tax_sale_year);
+CREATE INDEX IF NOT EXISTS chi_tax_sale_annual_pin_idx ON chi_tax_sale_annual (pin);
+CREATE INDEX IF NOT EXISTS chi_tax_sale_scavenger_pin_idx ON chi_tax_sale_scavenger (pin);
+CREATE INDEX IF NOT EXISTS chi_tax_sale_annual_tax_sale_year_idx ON chi_tax_sale_annual (tax_sale_year);
+CREATE INDEX IF NOT EXISTS chi_tax_sale_scavenger_tax_sale_year_idx ON chi_tax_sale_scavenger (tax_sale_year);

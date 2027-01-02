@@ -1,12 +1,19 @@
-DROP TABLE IF EXISTS wow_indicatorhistory_monthly;
+DROP TABLE IF EXISTS wow_building_history;
+-- Replaced by the table above: it repeated every building's months for each of
+-- its units, which for the whole city means tens of millions of rows.
+DROP TABLE IF EXISTS wow_indicatorhistory_monthly CASCADE;
 
--- Monthly version of wow_indicators; matching and de-duplication follow the
--- same rules, and de-duplication comes first so that both tables pick the same
--- copy of an event. Events without a usable month appear only in the totals.
+-- Monthly version of wow_indicators, with one row per building and month.
+-- `building` is 'permit:<10-digit PIN>' for permits and 'address:<building key>'
+-- for violations and 311 requests, the two ways events are matched to parcels.
+--
+-- Matching and de-duplication follow the same rules as wow_indicators, and
+-- de-duplication comes first so that both tables pick the same copy of an event.
+-- Events without a usable month appear only in the totals.
 --
 -- Only the year and month are parsed: a day such as 2024-02-30 would otherwise
 -- abort the whole build.
-CREATE TABLE wow_indicatorhistory_monthly AS
+CREATE TABLE wow_building_history AS
 WITH permits_expanded AS (
     SELECT DISTINCT ON (permit_key, pin10)
         coalesce(nullif(cp.id, ''), 'row:' || cp.ctid::text) AS permit_key,
@@ -38,53 +45,42 @@ requests_unique AS (
     ORDER BY
         coalesce(nullif(sr_number, ''), 'row:' || ctid::text),
         last_modified_date DESC NULLS LAST
-),
--- Count per building and month first, then give every parcel its building's row.
-events AS (
-    SELECT p.pin, e.month, e.permits, 0 AS violations, 0 AS violations_open, 0 AS requests
-    FROM (
-        SELECT pin10, month, count(*) AS permits
-        FROM permits_expanded
-        WHERE pin10 <> '' AND month IS NOT NULL
-        GROUP BY pin10, month
-    ) AS e
-    JOIN wow_parcels AS p USING (pin10)
-
-    UNION ALL
-
-    SELECT p.pin, e.month, 0, e.violations, e.violations_open, 0
-    FROM (
-        SELECT
-            building_key,
-            month,
-            count(*) AS violations,
-            count(*) FILTER (WHERE violation_status ILIKE 'open%') AS violations_open
-        FROM violations_unique
-        WHERE month IS NOT NULL
-        GROUP BY building_key, month
-    ) AS e
-    JOIN wow_parcels AS p USING (building_key)
-
-    UNION ALL
-
-    SELECT p.pin, e.month, 0, 0, 0, e.requests
-    FROM (
-        SELECT building_key, month, count(*) AS requests
-        FROM requests_unique
-        WHERE month IS NOT NULL
-        GROUP BY building_key, month
-    ) AS e
-    JOIN wow_parcels AS p USING (building_key)
 )
 SELECT
-    pin,
+    'permit:' || pin10 AS building,
     month,
-    sum(permits)::int AS permits_total,
-    sum(violations)::int AS violations_total,
-    sum(violations_open)::int AS violations_open,
-    sum(requests)::int AS service_requests_total
-FROM events
-GROUP BY pin, month;
+    count(*)::int AS permits_total,
+    0 AS violations_total,
+    0 AS violations_open,
+    0 AS service_requests_total
+FROM permits_expanded
+WHERE month IS NOT NULL AND pin10 IN (SELECT pin10 FROM wow_parcels)
+GROUP BY pin10, month
 
-CREATE INDEX ON wow_indicatorhistory_monthly (pin, month);
-CREATE INDEX ON wow_indicatorhistory_monthly (pin);
+UNION ALL
+
+SELECT
+    'address:' || building_key,
+    month,
+    0,
+    sum(violations)::int,
+    sum(violations_open)::int,
+    sum(requests)::int
+FROM (
+    SELECT
+        building_key,
+        month,
+        1 AS violations,
+        (coalesce(violation_status, '') ILIKE 'open%')::int AS violations_open,
+        0 AS requests
+    FROM violations_unique
+
+    UNION ALL
+
+    SELECT building_key, month, 0, 0, 1
+    FROM requests_unique
+) AS events
+WHERE month IS NOT NULL AND building_key IN (SELECT building_key FROM wow_parcels)
+GROUP BY building_key, month;
+
+CREATE INDEX ON wow_building_history (building, month);

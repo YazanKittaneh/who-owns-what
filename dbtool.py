@@ -8,7 +8,7 @@ import tempfile
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import IO, Iterator, Any, Dict, List, Tuple, Literal
+from typing import IO, Iterable, Iterator, Any, Dict, List, Tuple, Literal
 from urllib.parse import urlparse
 
 from csv_limits import set_max_csv_field_size_limit
@@ -798,12 +798,8 @@ class ChiDbBuilder:
         The summary SQL reads them, but only scripts/load_supplemental_data.py
         fills them, and that needs this build to have run first.
         """
-        for table, sql_file in [
-            ("chi_tax_sale_annual", "create_tax_sale_tables.sql"),
-            ("chi_recorder_documents", "create_recorder_tables.sql"),
-        ]:
-            if not self.do_tables_exist(table):
-                self.run_sql_file(SQL_DIR / sql_file)
+        for sql_file in ["create_tax_sale_tables.sql", "create_recorder_tables.sql"]:
+            self.run_sql_file(SQL_DIR / sql_file)
 
     def run_sql_file(self, sqlpath: Path) -> None:
         sql = sqlpath.read_text()
@@ -836,6 +832,17 @@ class ChiDbBuilder:
         for sqlpath in get_sqlfile_paths("post"):
             print(f"Running {sqlpath.name}...")
             self.run_sql_file(sqlpath)
+
+
+def create_missing_tables(conn: DbConnection, specs: Iterable[Any]) -> None:
+    """Run the SQL files of these supplemental tables.
+
+    They only add what is missing; a table that exists keeps its rows.
+    """
+    for sql_file in {spec.sql_create_file: None for spec in specs}:
+        with conn:
+            with conn.cursor() as cursor:
+                cursor.execute((SQL_DIR / sql_file).read_text())
 
 
 def get_dataset_dependencies(for_api: bool) -> List[str]:
